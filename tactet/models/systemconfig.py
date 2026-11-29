@@ -209,7 +209,7 @@ class ModelDetails(BaseModel):
 
 class LlmModel(NamedBaseModel, SecretsUsedModel):
     type: Literal[AgentConfigPart.llm] = Field(default=AgentConfigPart.llm, title="Config part", description="Identifies which configuration part this is.")
-    adapter: str = Field(default="openai", title="Adapter", description="The adapter class that connects to this LLM. It must implement the LlmAdapter interface and be on the allowlist.")
+    adapter: str = Field(default="openai", title="Adapter", description="The adapter that connects to this LLM: a bundled adapter, or a custom adapter class that implements the LlmAdapter interface and is listed under LLM adapters on the Hooks page.")
     url: ExprString = Field(default="https://api.openai.com", title="Server URL", description="The URL of the LLM server.")
     headers: dict[str, ExprString] = Field(default_factory=dict, title="HTTP headers", description="Headers added to the request. Values are dynamic strings, as in agents.")
     queryParams: dict[str, ExprString] = Field(default_factory=dict, title="Query parameters", description="Query parameters. Values are dynamic strings, as in agents.")
@@ -222,7 +222,7 @@ class LlmModel(NamedBaseModel, SecretsUsedModel):
     connectionPoolName: ProfileName = Field(default="default", title="Connection pool", description="The connection pool used for calls to the LLM server.")
     maxTools: int = Field(default=10, title="Max tools", description="The most tools that may be sent in a single call.")
     toolErrorPrompt: str = Field(default="Tool returned an error. If changing the arguments to the tool would get past this error, change the arguments. Otherwise, if the tool can be skipped, skip it. As a last resort, provide a text error message and end the conversation.", title="Tool error prompt",
-                             description="The user prompt sent to the LLM when a tool call fails.")
+                             description="The message sent to the LLM when a tool call fails.")
 
 
 class SecretConversionOptions(StrEnum):
@@ -276,7 +276,7 @@ class PasswordModel(BaseModel):
     passwordRules: str = Field(
         default="Minimum 2 each of lower, upper, number and special characters",
         title="Password help",
-        description="Help text the Tactet application shows describing these rules.",
+        description="Help text the UI shows describing these rules.",
     )
 
     @model_validator(mode="after")
@@ -323,7 +323,7 @@ class OidcAuthModel(BaseModel):
     method: Literal[AuthMethod.oidc] = Field(default=AuthMethod.oidc, title="Sign-in method", description="Identifies which sign-in method this is.")
     issuer: str = Field(..., title="Issuer", description="The provider's issuer URL, such as https://login.example.com. Its configuration is read from there, and it is what the 'iss' claim must match.", max_length=500)
     clientId: str = Field(..., title="Client id", description="The client id this account was registered with at the provider.", max_length=200)
-    returnUrl: str = Field(..., title="Return address", description="Where the identity provider sends the browser after signing in: the Tactet application as it is reached from a browser, such as https://tactet.example.com/ui. Register this same address at the provider as the application's redirect URI - the two must match exactly, or the provider refuses the sign-in. One address for the account.", max_length=500)
+    returnUrl: str = Field(..., title="Return address", description="Where the identity provider sends the browser after signing in: the UI as it is reached from a browser, such as https://tactet.example.com/ui. Register this same address at the provider as the application's redirect URI - the two must match exactly, or the provider refuses the sign-in. One address for the account.", max_length=500)
     clientSecret: str = Field(default="", title="Client secret", description="The client secret the provider issued for this registration. The cloud service uses it to exchange a sign-in code for tokens; it is encrypted at rest and never returned. Leave it empty on an update to keep the stored one.", max_length=2000)
     scopes: list[str] = Field(default_factory=lambda: ["openid", "profile", "email"], title="Scopes", description="What to ask the provider for. The email and name are read from the result, so both are needed.", max_length=20)
     requireVerifiedEmail: bool = Field(default=True, title="Require a verified email", description="Whether the provider must say the email address is verified. Leave it on unless your provider never sends that claim.")
@@ -382,14 +382,14 @@ class SysVariables(StrEnum):
 
 class SysVar(BaseModel):
     type: Literal[SystemConfigPart.sysvar] = Field(default=SystemConfigPart.sysvar, title="Config part", description="Identifies which configuration part this is.")
-    sysVariables: list[SysVariables] = Field(default_factory=list, title="Sys variables", description="Which system variables agents can read from the 'sys' namespace. 'inputs' and 'query' are always available.")
+    sysVariables: list[SysVariables] = Field(default_factory=list, title="Sys variables", description="Which system variables agents can read from the 'sys' namespace. 'inputs', 'request', 'secret' and 'exists' are always available.")
 
 
 class AgentValidationModel(BaseModel):
     type: Literal[SystemConfigPart.validation] = Field(default=SystemConfigPart.validation, title="Config part", description="Identifies which configuration part this is.")
     maxIterationLoops: int = Field(default=10_000, title="Max loop iterations",
                                    description="The most iterations a 'while' or 'for' may run. A loop inside a loop is counted separately.", ge=0)
-    yieldLoopsAfter: int = Field(default=1_000, ge=1, title="Yield loops after", description="How many iterations a loop runs before yielding, so the runtime limit can be checked.")
+    yieldLoopsAfter: int = Field(default=1_000, ge=1, title="Yield loops after", description="How many iterations a loop runs before yielding, so the agent's time limit can be checked.")
     dbMaxRows: int = Field(default=10000, title="Max rows from a db call", description="The most rows a single db command may return.")
     agentMaxLength: int = Field(default=20480, title="Max agent length", description="The most characters an agent definition may contain.")
     streamHeartbeat: int = Field(default=15, title="Stream heartbeat (seconds)", description="How often a noop is sent on an idle output stream, in seconds, so browsers and proxies do not close it while the agent works.", ge=1)
@@ -435,9 +435,9 @@ class AgentServerRoute(StrEnum):
     reports = auto()
 
 class AgentServerModel(BaseModel):
-    uiPath: str = Field(default="/ui", title="Application path", description="The path the bundled Tactet application is served at. Leave it empty to not serve it at all.")
+    uiPath: str = Field(default="/ui", title="UI path", description="The path the bundled UI is served at. Leave it empty to not serve it at all.")
     routes: list[AgentServerRoute] | None = Field(default=None, title="Route list", description="The list of routes to serve.")
-    connectPageUrl: str = Field(default="", title="Connect page URL", description="The page where a user approves an integration's request for access. Leave it empty and it follows the application path above, which is what keeps the two in step. Set a page under that path for an application of your own, such as connect, or a full address for one hosted elsewhere, such as https://ui.example.com/connect. Whatever is set must point at where the application is really served. The request is added to it as a query parameter named c.")
+    connectPageUrl: str = Field(default="", title="Connect page URL", description="The page where a user approves an integration's request for access. Leave it empty and it follows the UI path above, which is what keeps the two in step. Set a page under that path for a UI of your own, such as connect, or a full address for one hosted elsewhere, such as https://ui.example.com/connect. Whatever is set must point at where that UI is really served. The request is added to it as a query parameter named c.")
     allowCrossOrigin: list[str] = Field(default_factory=lambda: ["*"], title="Allowed CORS origins", description="Other origins allowed to call this API, such as https://ui.example.com.")
     docsUrl: str | None = Field(default="/docs", title="Docs URL", description="Where the API documentation is served.")
     redocUrl: str | None = Field(default="/redoc", title="ReDoc URL", description="Where the ReDoc documentation is served.")
@@ -536,7 +536,7 @@ class AgentRuntime(BaseModel):
     accountName: str = Field(default='', title="Account name", description="The name of this account, so a client sees a rename without an agent server restart.")
     serviceLevel: ServiceLevel = Field(default=ServiceLevel.free, title="Service level", description="What this account is entitled to, free or paid.")
     serverIp: str = Field(default='', title="Server IP", description="The address this agent server is reached at, so it refreshes without a restart.")
-    docsweb: str = Field(default="https://docs.tactet.com/docsweb", title="Application docs", description="The Tactet application reads certain dynamic fields from this address.")
+    docsweb: str = Field(default="https://docs.tactet.com/docsweb", title="UI docs address", description="The UI reads certain dynamic fields from this address.")
     updatedSystemConfigs: dict[str, SystemConfigModelUnion] = Field(default_factory=dict, title="System configuration", description="The system configuration parts that changed since the agent server last asked.")
     updatedAgentConfigs: dict[str, list[AgentConfigModelUnion]] = Field(default_factory=dict, title="Agent configuration", description="The agent configuration profiles that changed since the agent server last asked.")
     passwordHelp: str = Field(default='', title="Password help", description="The password rules text, shown wherever a password is chosen.")

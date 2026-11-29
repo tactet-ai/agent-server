@@ -41,7 +41,7 @@ class JsonValidator:
         r"^[0-9A-Za-z]{22}$":
             "must be a 22 character identifier of letters and numbers",
         r"^\{[\x09\x0A\x0D\x20-\x7E]+\}$":
-            "must be an expression wrapped in braces, for example { sys.query }",
+            "must be an expression wrapped in braces, for example { sys.request }",
     }
 
     # End users see these fields; the raw name is the wrong thing to show them. Everything not

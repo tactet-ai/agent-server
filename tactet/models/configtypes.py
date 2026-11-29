@@ -103,6 +103,9 @@ AgentName = Annotated[
 
 SafeName = Annotated[str, Field(pattern=identifierPattern, max_length=safeNameMaxLength)]
 
+functionNameMaxLength = 50
+FunctionName = Annotated[str, Field(min_length=identifierMinLength, max_length=functionNameMaxLength, pattern=identifierPattern)]
+
 AgentMaxTime = Annotated[int, Field(ge=1, title="Max run time (seconds)",
                                     description="A run of this agent is stopped after this many seconds.")]
 AgentMaxCost = Annotated[float, Field(gt=0, title="Max LLM cost per run (US dollars)",
@@ -124,7 +127,7 @@ _tagBody = r"[a-z0-9]+(?:_[a-z0-9]+)*"
 AgentTag = Annotated[str, Field(min_length=1, max_length=16, pattern=rf"^{_tagBody}$")]
 
 
-SearchQuery = Annotated[str, Field(min_length=8, max_length=1000)]
+SearchRequest = Annotated[str, Field(min_length=8, max_length=1000)]
 
 TagFilter = Annotated[str, Field(max_length=16, pattern=rf"^(?:|{_tagBody})$")]
 

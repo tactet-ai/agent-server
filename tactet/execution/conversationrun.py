@@ -43,8 +43,9 @@ class ExecStartResponseModel(BaseModel):
     configUpdatedAt: int = 0
     isValidationRun: bool = False
 
-_MEMORY_TEXT_MAX = 1000
+_MEMORY_TEXT_MAX = 2000
 _MEMORY_AGENTS_MAX = 10
+_MEMORY_DELETES_MAX = 25
 _ERROR_MESSAGE_MAX = 2048
 _PATH_MAX = 2048
 
@@ -85,7 +86,7 @@ class ConversationRun:
             self.local_prompts = Prompts()
             self.ask_answers = None
             self.inputs = inputs
-        self.query: str = self.inputs.get("query", "")
+        self.user_request: str = self.inputs.get("request", "")
 
         self.agent_exec = agent_exec
         self.agent_name = agent_exec.agent_name
@@ -138,7 +139,7 @@ class ConversationRun:
 
     def hook_args(self, **more: Any) -> dict[str, Any]:
         return {"convid": self.convid, "agentName": self.agent_name, "agentVersion": self.agent_version,
-                "userEmail": self.user_email, "query": self.query, "inputs": self.inputs,
+                "userEmail": self.user_email, "request": self.user_request, "inputs": self.inputs,
                 "isValidation": self.is_validation_run, **more}
 
     @staticmethod
@@ -167,7 +168,8 @@ class ConversationRun:
         except asyncio.TimeoutError:
             er = ExecResponse(result_code=AgentExecResult.timedOut,
                               error_message=f"Agent execution timed out after {self.agent_exec.max_time} "
-                                            f"seconds, the run time limit set for this agent.")
+                                            f"seconds, the time limit set for this agent.",
+                              user_message="This request took longer than this agent's time limit allows.")
 
         self.callstack = ae.callstack
         return self.response(await self.record(await self.after_hooks(self.prepare_state(er))))
@@ -247,13 +249,13 @@ class ConversationRun:
             raise CostLimitExceeded(f"Agent LLM cost exceeded the limit set per run for this agent: {dollars(self.agent_exec.max_cost)}",
                                     "This request was stopped because it reached the cost limit set for this agent.")
 
-    ENCRYPTED_QUERY_MAX: ClassVar[int] = 200
+    ENCRYPTED_TITLE_MAX: ClassVar[int] = 200
 
     @classmethod
-    def conversation_title(cls, query: str) -> str:
-        if len(query) <= cls.ENCRYPTED_QUERY_MAX:
-            return query
-        head = query[:cls.ENCRYPTED_QUERY_MAX]
+    def conversation_title(cls, text: str) -> str:
+        if len(text) <= cls.ENCRYPTED_TITLE_MAX:
+            return text
+        head = text[:cls.ENCRYPTED_TITLE_MAX]
         cut = head.rfind(" ")
         return head[:cut] if cut > 0 else head
 
@@ -267,6 +269,10 @@ class ConversationRun:
     def forget(self, agent_name: str, labels: list[str]) -> None:
         remembered = self.memories_remove.setdefault(agent_name, [])
         remembered.extend(label for label in labels if label not in remembered)
+        if len(remembered) > _MEMORY_DELETES_MAX:
+            MyLogger.warning(f"Agent {agent_name!r} deleted {len(remembered)} memory labels in this run; only the first "
+                             f"{_MEMORY_DELETES_MAX} are deleted: {', '.join(remembered[_MEMORY_DELETES_MAX:])} kept.")
+            del remembered[_MEMORY_DELETES_MAX:]
 
     async def encrypted_memories(self, add: dict[str, dict[str, str]]) -> dict[str, dict[str, dict[str, str]]]:
         """The cloud embeds `text` and stores only `encrypted`, so each memory carries both."""
@@ -286,12 +292,12 @@ class ConversationRun:
 
     async def agent_executed(self, res: ExecResponse):
         duration = Epoch.ms() - self.exec_start_time if self.exec_start_time else 0
-        query_en = await Encryptor.encrypt(self.request, self.runtime, self.conversation_title(self.query))
+        request_en = await Encryptor.encrypt(self.request, self.runtime, self.conversation_title(self.user_request))
         d = {
             "agentName": self.agent_name,
             "agentVersion": self.agent_version, # zero for validation runs
             "convid": self.convid,
-            "query": query_en,
+            "request": request_en,
             "duration": duration,
             "resultCode": res.result_code,
             "errorMessage": res.error_message[:_ERROR_MESSAGE_MAX],

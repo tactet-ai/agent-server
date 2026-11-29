@@ -18,7 +18,7 @@ from tactet.execution.runtime import Runtime
 from tactet.execution.streamiter import StreamIter, StreamAgentReturn
 from tactet.execution.runref import RunRef
 from tactet.models.apimodels import BaseResponseModel, ErrorResponseModel, ExecAgentResponseModel, \
-    RequestModel, SearchText, ConvId, cloud_search_query
+    RequestModel, SearchText, ConvId, cloud_search_request
 from tactet.common.exceptions import error_message
 from tactet.common.mylogger import MyLogger
 from tactet.models.configtypes import AgentName, TagFilter
@@ -33,18 +33,18 @@ class ExecuteAgentModel(RequestModel):
     stream: bool = False
 
 class SearchModel(RequestModel):
-    query: SearchText = Field(..., description="The user's search query.")
+    request: SearchText = Field(..., description="The user's request.")
     tag: TagFilter | None = Field(default=None, title="Filter tag",
                                   description="Filter searches by this tag. Set it to an empty string to search every tag.")
 
 class SearchResponseModel(BaseResponseModel): # Sent straight to the UI
     searchResults: list[AgentTitleModel] = Field(default_factory=list,
-                                                 description="The agents that matched the query, best match first.")
+                                                 description="Up to three agents that match the request, best match first. Empty when none match.")
 
 @exec_router.post("/search", response_model=SearchResponseModel, summary="Search for agents",
-                  description="Finds the agents that best match the search query.")
+                  description="Finds the agents that best match the request.")
 async def search(item: SearchModel, request: Request) -> SearchResponseModel:
-    ret = await RestCall.passthrough_method(request, "search", {"query": cloud_search_query(item.query),
+    ret = await RestCall.passthrough_method(request, "search", {"request": cloud_search_request(item.request),
                                                                 "tag": item.tag if item.tag is not None else ""})
     return SearchResponseModel(success=ret.get("success", True),
                                searchResults=ret.get("searchResults") or [])

@@ -22,10 +22,10 @@ class PromptScope(StrEnum):
 class AgentPromptModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    system: Annotated[PromptText | None, Field(default=None, title="System prompt", description="The system prompt. It must evaluate to text.")]
-    user: Annotated[PromptText | None, Field(default=None, title="User prompt", description="The user prompt. Evaluated at each LLM call that uses this prompt. It must evaluate to text, a content part ({contentType: text|image}), or a list of them.")]
+    system: Annotated[PromptText | None, Field(default=None, title="System prompt", description="The system text. It must evaluate to text.")]
+    user: Annotated[PromptText | None, Field(default=None, title="User prompt", description="The user text. Evaluated at each LLM call that uses this prompt. It must evaluate to text, a content part ({contentType: text|image}), or a list of them.")]
     scope: Annotated[PromptScope, Field(default=PromptScope.conversation, title="Scope", description="How long the prompt's history is kept.")]
-    doc: Annotated[str | None, Field(default=None, title="Documentation", description="What the prompt is for. Shown to draft help in place of the prompt's text.")]
+    doc: Annotated[str | None, Field(default=None, title="Documentation", description="What the prompt is for. Shown to Draft with AI in place of the prompt's text.")]
 
     @model_validator(mode="after")
     def require_text(self) -> Self:

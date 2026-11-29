@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pydantic import JsonValue, BaseModel, Field
 
+from .configtypes import FunctionName
 from .schemaobjects import FunctionArgModel, CommandName, VarNamespace
 
 
@@ -57,14 +58,14 @@ class CommandList(BaseModel):
     commands: list[CommandExecModel] = Field(default_factory=list)
 
 class FunctionExecModel(BaseModel):
-    name: str
+    name: FunctionName
     description: str | None = None
     args: dict[str, FunctionArgModel] | None = None
     commands: CommandList | None = None
     onError: CommandList | None = Field(default=None)
 
 class AgentExecModel(BaseModel):
-    functions: dict[str, FunctionExecModel] = Field(default_factory=dict)
+    functions: dict[FunctionName, FunctionExecModel] = Field(default_factory=dict)
 
 
     def prompts_used(self) -> set[str]:

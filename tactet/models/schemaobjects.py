@@ -78,8 +78,8 @@ class ThemeType(StrEnum):
     system = auto()
 
 class UiPrefModel(BaseModel):
-    theme: ThemeType = Field(default=ThemeType.system, title="Theme", description="The color scheme of the Tactet application.")
-    lang: str = Field(default="en", title="Language", description="The language of the Tactet application. Only English is supported today.")
+    theme: ThemeType = Field(default=ThemeType.system, title="Theme", description="The color scheme of the UI.")
+    lang: str = Field(default="en", title="Language", description="The language of the UI. Only English is supported today.")
 
 class ServiceLevel(StrEnum):
     free = "free"
@@ -101,12 +101,12 @@ class UserRoleFacet(StrEnum):
 
 class DescriptorModel(BaseModel):
     description: str = Field(default="", title="Agent description",
-                             description="What this agent does. This determines how well an agent matches a search query entered by the user. If this is empty, the agent will not be matched to any query.",
+                             description="What this agent does. This determines how well an agent matches a request made by the user. If this is empty, the agent will not be matched to any request.",
                             max_length=5000)
 
 class SearchHistoryModel(BaseModel):
     convid: str = Field(..., title="Conversation id", description="Identifier of this conversation.")
-    title: str = Field(..., title="Title", description="The conversation's title. By default this is the first query in it.")
+    title: str = Field(..., title="Title", description="The conversation's title. By default this is the first request in it.")
     lastExecuted: int | None = Field(..., title="Last executed", description="When the conversation was last run, in epoch milliseconds.", json_schema_extra={"format": "int64"})
     pinned: bool = Field(default=False, title="Pinned", description="Whether the user has pinned this conversation.")
 
@@ -178,7 +178,7 @@ class AgentFunctionModel(BaseModel):
     description: str = Field(..., title="Description", description="What the function does, written for the LLM.")
     parameters: dict[str, FunctionArgModel] = Field(default_factory=dict, title="Parameters", description="The function's arguments, keyed by name.")
 
-_RESERVED_INPUT_NAMES = {"query"}
+_RESERVED_INPUT_NAMES = {"request"}
 
 class AskInputModel(BaseModel):
     name: SafeStr = Field(..., title="Input name", description="The name of the input. The user's answer is returned under this name.", max_length=50,
@@ -188,7 +188,7 @@ class AskInputModel(BaseModel):
     description: SafeStr = Field(default="", title="Input description", description="Help text shown to the user under the input.", max_length=80)
     options: list[SafeStr] = Field(default_factory=list, title="Options", description="The values the user chooses from, for chooseOne and chooseMany.")
     default: SafeStr | None = Field(default=None, title="Default value", description="The value the input starts with.")
-    hidden: bool = Field(default=False, title="Hidden", description="Sent back by the Tactet application without being shown to the user.")
+    hidden: bool = Field(default=False, title="Hidden", description="Sent back by the UI without being shown to the user.")
 
     @field_validator("name")
     @classmethod
@@ -204,9 +204,9 @@ class AskInputsModel(BaseModel):
 class AgentExecResult(StrEnum):
     success = "success" # Agent completed successfully (Not included in error report)
     ask = "ask" # Agent ended in a ask command (Not included in error report)
-    callFailed = "callFailed" # Call to an external system failed
+    callFailed = "callFailed" # A call to the cloud service failed
     failCommand = "failCommand" # Agent ended with a fail command
-    errorInAgent = "errorInAgent" # Agent has some coding error
+    errorInAgent = "errorInAgent" # The agent failed: an error in the agent, a failed call to an outside system, or the LLM cost limit was passed
     unknownConversation = "unknownConversation" # Conversation is unknown or expired, or it is paused on an ask by a different agent
     timedOut = "timedOut" # Agent timed out, based on the max agent runtime setting
     stopped = "stopped" # User cancelled the agent execution

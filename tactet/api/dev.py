@@ -27,7 +27,7 @@ from tactet.execution.streamiter import StreamIter, StreamDraftReturn
 from tactet.models.configtypes import AgentName, AgentTag, AgentMaxTime, AgentMaxCost, SafeName
 from tactet.models.promptmodels import AgentPromptModel
 from tactet.models.apimodels import AgentTitle, BaseResponseModel, \
-    DraftResponseModel, EmptyRequestModel, PagedRequestModel, ReportWindow, RequestModel, SearchQuery, \
+    DraftResponseModel, EmptyRequestModel, PagedRequestModel, ReportWindow, RequestModel, DocsQuestion, \
     ValidateDraftResponseModel
 from tactet.models.schemaobjects import AgentExecResult, AgentType, DescriptorModel, AuditEntryType, \
     ValidationResult, ValidationResults, ValidationResultType
@@ -87,7 +87,7 @@ class DraftItemModel(BaseModel):
     draftUpdatedAt: int = Field(default=0, title="Last modified", description="Last time the draft was updated in epoch milliseconds.", json_schema_extra={"format": "int64"})
     isNewDraft: bool = Field(default=False, description="Whether the draft is for a new agent or existing one.")
     draftCompilationValidated: bool = Field(default=False, description="Whether the draft definition compiles and passed the security checks.")
-    draftExecutionValidated: bool = Field(default=False, description="Whether the draft ran successfully against its validation query.")
+    draftExecutionValidated: bool = Field(default=False, description="Whether the draft ran successfully against its validation request.")
 
 
 class GetAllDraftsResponseModel(BaseResponseModel):
@@ -124,7 +124,7 @@ class AgentResponseModel(BaseResponseModel):
     isLocked: bool = Field(False, title="Is Locked", description="Whether the agent is locked, which means an indexing job is running against it.")
     memoryLabels: list[str] = Field(default_factory=list, title="Memory labels",
                                     description="The labels this agent stores memories under. Deleting the agent deletes every user's memories under these labels.")
-    descriptor: DescriptorModel = Field(default_factory=DescriptorModel, title="Descriptor", description="What the agent does, which is what a search matches a user's query against. Empty when the agent has no descriptor.")
+    descriptor: DescriptorModel = Field(default_factory=DescriptorModel, title="Descriptor", description="What the agent does, which is what a search matches a user's request against. Empty when the agent has no descriptor.")
     maxTime: int | None = Field(default=None, title="Max run time (seconds)", description="Seconds a run of this agent may take before it is stopped.")
     maxCost: float | None = Field(default=None, title="Max LLM cost per run (US dollars)", description="US dollars of LLM spend a run of this agent may reach before it is stopped.")
     const: str = Field(default="", title="Const", description="The agent's const as a plaintext JSON object string, decrypted for the editor. Empty when unset. Exposed to the agent as the read-only 'const' namespace.")
@@ -174,7 +174,7 @@ class SaveDraftNewModel(RequestModel):
     agentTitle: AgentTitle | None = Field(default=None, description="Omit to leave unchanged.")
     agentTag: AgentTag | None = Field(default=None, description="Omit to leave unchanged.")
     agentDefinition: _AgentDefinition | None = Field(default=None, description="Omit to leave unchanged.")
-    validationQuery: str | None = Field(default=None, max_length=2000, description="Omit to leave unchanged.")
+    validationRequest: str | None = Field(default=None, max_length=2000, description="Omit to leave unchanged.")
     usedProfiles: dict[str, list[str]] | None = Field(default=None, description="The configuration profiles this draft would use, as profile type to names. It is a hint for writing the agent, and can go out of date as the draft is edited. Omit to leave unchanged.")
     maxTime: AgentMaxTime | None = Field(default=None, description="Seconds a run of this agent may take before it is stopped. Omit to leave unchanged.")
     maxCost: AgentMaxCost | None = Field(default=None, description="US dollars of LLM spend a run of this agent may reach before it is stopped. Omit to leave unchanged.")
@@ -194,7 +194,7 @@ class SaveDraftAgentModel(RequestModel):
     draftid: str = Field(..., description="Draft to update. For a draft of an existing agent this is the agent name.")
     agentTitle: AgentTitle | None = Field(default=None, description="Omit to leave unchanged.")
     agentDefinition: _AgentDefinition | None = Field(default=None, description="Omit to leave unchanged.")
-    validationQuery: str | None = Field(default=None, max_length=2000, description="Omit to leave unchanged.")
+    validationRequest: str | None = Field(default=None, max_length=2000, description="Omit to leave unchanged.")
     usedProfiles: dict[str, list[str]] | None = Field(default=None, description="The configuration profiles this draft would use, as profile type to names. It is a hint for writing the agent, and can go out of date as the draft is edited. Omit to leave unchanged.")
     maxTime: AgentMaxTime | None = Field(default=None, description="Seconds a run of this agent may take before it is stopped. Omit to leave unchanged.")
     maxCost: AgentMaxCost | None = Field(default=None, description="US dollars of LLM spend a run of this agent may reach before it is stopped. Omit to leave unchanged.")
@@ -453,7 +453,7 @@ async def getAuditLog(item: GetAuditLogModel, request: Request) -> GetAuditLogRe
 
 
 class DocsQuestionRequestModel(RequestModel):
-    question: SearchQuery
+    question: DocsQuestion
 
 
 class DocsQuestionResponseModel(BaseResponseModel):
@@ -574,7 +574,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
             runtime = started = await Runtime.start_agent_exec(request, validate_response.configUpdatedAt, validate_response.convid)
         vr.validationErrors += await _environment_problems(results, runtime)
         if not vr.validationErrors:
-            stream_iter.trace(lambda: "No compile errors and security concerns. Running the agent against the validation query", TraceType.flow)
+            stream_iter.trace(lambda: "No compile errors and security concerns. Running the agent against the validation request", TraceType.flow)
             draft = DraftResponseModel.model_validate(await RestCall.passthrough_method(request, "getDraft", {"draftid": item.draftid})) # Same object includes both
             const = {}
             try:
@@ -583,7 +583,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                 vr.validationErrors.append(ValidationResult(vtype=ValidationResultType.error, path="const", detail=e.message()))
             vr.validationErrors += [ValidationResult(vtype=r.vtype, path=r.path, detail=f"{r.detail!r} is not in the agent's const.")
                                     for r in results if r.vtype == ValidationResultType.constItem and r.detail not in const]
-            if not vr.validationErrors and draft.validationQuery:
+            if not vr.validationErrors and draft.validationRequest:
                 agent_exec = AgentExec.create_for_draft(draft.draftName, draft.agentTitle,
                                                         validate_response.draftAgentDefinition,
                                                         validate_response.maxTime, validate_response.maxCost,
@@ -594,12 +594,12 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                     state = (await RestCall.get_state(request, convid)).text
                     if not state:
                         stream_iter.trace(lambda: "Could not find the state.", TraceType.error)
-                        vr.runtimeError = "Validation cannot be run on the follow-up query as the stored state could not be found."
+                        vr.runtimeError = "Validation cannot be run on the follow-up request as the stored state could not be found."
                         return vr
                 else:
                     convid = validate_response.convid
                     state = None
-                    item.inputs["query"] = draft.validationQuery
+                    item.inputs["request"] = draft.validationRequest
 
                 sr = ExecStartResponseModel(convid=convid,
                                             userEmail=validate_response.userEmail,
@@ -624,7 +624,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                     vr.error = earm.error
                     vr.runtimeError = earm.error.message if earm.error else None
             elif not vr.validationErrors:
-                vr.runtimeError = "Must specify a query to validate a draft."
+                vr.runtimeError = "Must specify a request to validate a draft."
     except Exception as exc:
         detail = SensitiveString.safe_text(str(exc))
         name = type(exc).__name__
@@ -638,7 +638,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
 
 
 @dev_router.post("/validateDraftStream", summary="Validate a draft",
-                  description="Runs the draft against its validation query, with tracing on. Progress and traces can be streamed with stream=true. A draft must validate before it can be published.",
+                  description="Runs the draft against its validation request, with tracing on. Progress and traces can be streamed with stream=true. A draft must validate before it can be published.",
                   response_model=ValidateDraftResponseModel,
                   responses={ 200: { "model": StreamDraftReturn } })
 async def validateDraftStream(item: ValidateDraftModel, request: Request) -> StreamingResponse | ValidateDraftResponseModel:

@@ -43,7 +43,7 @@ class UnpinnedConversationsResponseModel(BaseResponseModel):
 
 
 class ConversationElementModel(BaseModel):
-    query: str = Field(..., description="The question the user asked.")
+    request: str = Field(..., description="The request the user made.")
     response: AgentOutput = Field(..., description="The response from the agent")
     resultCode: str = Field(..., description="How this turn ended: 'success' if the agent finished it, or 'ask' if the agent paused to ask the user for input. Those are the only two ways a turn is kept in a conversation.")
     respondedAt: int = Field(..., description="The time the agent responded in epoch milliseconds.", json_schema_extra={"format": "int64"})
@@ -117,7 +117,7 @@ async def getConversation(item: ConversationRequestModel, request: Request) -> G
         conversation = []
         for run in agent_state.runs:
             result_code = AgentExecResult.ask if run.callstack else AgentExecResult.success
-            conversation.append(ConversationElementModel(query=run.inputs.get("query", ''), response=run.output,
+            conversation.append(ConversationElementModel(request=run.inputs.get("request", ''), response=run.output,
                                                         resultCode=result_code, respondedAt=run.execAt))
         return GetConversationResponseModel(convid=item.convid, conversation=conversation, success=True)
     else:
@@ -150,12 +150,12 @@ async def getUnpinnedConversations(item: GetUnpinnedConversationsModel, request:
 
 class SetConversationTitleModel(RequestModel):
     convid: ConvId = Field(..., description="The conversation to rename.")
-    title: str = Field(..., min_length=1, max_length=ConversationRun.ENCRYPTED_QUERY_MAX, description="New title for the conversation.")
+    title: str = Field(..., min_length=1, max_length=ConversationRun.ENCRYPTED_TITLE_MAX, description="New title for the conversation.")
 
 
 @user_router.post("/setConversationTitle", response_model=BaseResponseModel,
                   summary="Rename a conversation",
-                  description="Sets the title shown for a conversation in the user's list. By default a conversation is titled with its first query.")
+                  description="Sets the title shown for a conversation in the user's list. By default a conversation is titled with its first request.")
 async def setConversationTitle(item: SetConversationTitleModel, request: Request) -> BaseResponseModel:
     encrypted = await Encryptor.encrypt_str(request, item.title)
     ret = await RestCall.passthrough(request, {"convid": item.convid, "title": encrypted})

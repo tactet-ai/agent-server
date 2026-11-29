@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import ResourceClosedError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from tactet.common.closable import Closable
@@ -111,16 +112,15 @@ class Database(Closable):
         try:
             async with m_timeout(timeout):
                 async with pool.engine.begin() as connection:
-                    result = await connection.execute(text(sql), params)
-                    if result.returns_rows:
-                        rows = []
-                        for row in result.mappings():
-                            rows.append(dict(row))
-                            if len(rows) > self.validation.dbMaxRows:
-                                raise ShowMessage(f"Database returned more than {self.validation.dbMaxRows} rows. Increase the max rows setting.")
-                        return rows
-                    else:
+                    result = await connection.stream(text(sql), params)
+                    try:
+                        rows = await result.mappings().fetchmany(self.validation.dbMaxRows + 1)
+                    except ResourceClosedError:
                         return []
+                    await result.close()
+                    if len(rows) > self.validation.dbMaxRows:
+                        raise ShowMessage(f"Database returned more than {self.validation.dbMaxRows} rows. Increase the max rows setting.")
+                    return [dict(row) for row in rows]
         except TimeoutError:
             raise ShowMessage(f"Timeout trying to execute query: {sql!r}", SERVICE_RETRY)
         except ErrorInAgent:

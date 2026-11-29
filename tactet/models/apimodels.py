@@ -19,26 +19,26 @@ AgentTitle = Annotated[str, Field(max_length=80)]
 ConvId = Annotated[str, Field(pattern=r"^[0-9A-Za-z]{22}$")]
 
 
-_SEARCH_QUERY_MAX_WORDS = 200
+_QUESTION_MAX_WORDS = 200
 
 
 def _within_word_limit(value: str) -> str:
-    if len(value.split()) > _SEARCH_QUERY_MAX_WORDS:
-        raise ShowMessage(f"Query must be at most {_SEARCH_QUERY_MAX_WORDS} words.")
+    if len(value.split()) > _QUESTION_MAX_WORDS:
+        raise ShowMessage(f"A question must be at most {_QUESTION_MAX_WORDS} words.")
     return value
 
 
-SearchQuery = Annotated[str, Field(min_length=8, max_length=1000), AfterValidator(_within_word_limit)]
+DocsQuestion = Annotated[str, Field(min_length=8, max_length=1000), AfterValidator(_within_word_limit)]
 
-_CLOUD_SEARCH_QUERY_MAX = 500
+_CLOUD_SEARCH_REQUEST_MAX = 500
 
 SearchText = Annotated[str, Field(min_length=8, max_length=10000)]
 
 
-def cloud_search_query(query: str) -> str:
-    if len(query) <= _CLOUD_SEARCH_QUERY_MAX:
-        return query
-    return query[:_CLOUD_SEARCH_QUERY_MAX]
+def cloud_search_request(text: str) -> str:
+    if len(text) <= _CLOUD_SEARCH_REQUEST_MAX:
+        return text
+    return text[:_CLOUD_SEARCH_REQUEST_MAX]
 
 
 class RequestModel(BaseModel):
@@ -85,9 +85,9 @@ class DraftResponseModel(BaseResponseModel):
     agentDefinition: AgentType | None = Field(default=None, description="The agent definition, as JSON.", title="Agent definition")
     agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, description="The prompts the agent will have when this draft is published, by name.", title="Prompts")
     draftAgentHasChanged: bool = Field(default=False, description="Whether the agent has been published by another user, after this draft was created (changes should be merged before the draft can be published).", title="Agent has changed")
-    validationQuery: str | None = Field(default=None, description="The query the draft is run against to validate it.", title="Validation query")
+    validationRequest: str | None = Field(default=None, description="The request the draft is run against to validate it.", title="Validation request")
     draftCompilationValidated: bool = Field(default=False, description="Whether the draft definition compiles and passed the security checks.", title="Compilation validated")
-    draftExecutionValidated: bool = Field(default=False, description="Whether the draft ran successfully against its validation query. Both this and draftCompilationValidated must be true before the draft can be published.", title="Execution validated")
+    draftExecutionValidated: bool = Field(default=False, description="Whether the draft ran successfully against its validation request. Both this and draftCompilationValidated must be true before the draft can be published.", title="Execution validated")
     isNewDraft: bool = Field(default=False, description="Whether this draft is for a new agent rather than an existing one.", title="New draft")
     usedProfiles: dict[str, list[str]] = Field(default_factory=dict, description="The configuration profiles this draft would use, as profile type to names. It is a hint for writing the agent, and can go out of date as the draft is edited.", title="Profiles for the AI to use")
     maxTime: int | None = Field(default=None, title="Max run time (seconds)", description="Seconds a run of this draft's agent may take before it is stopped.")

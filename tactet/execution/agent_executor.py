@@ -159,7 +159,7 @@ class AgentExecutor:
         self.current_stack: FunctionNode | None = None
 
         self.inputs = inputs
-        self.query = self.get_query(self.inputs)
+        self.user_request = self.get_user_request(self.inputs)
         self.args: dict[str, JsonValue] = {}
 
         self.callstack: list[Node] = []
@@ -231,8 +231,8 @@ class AgentExecutor:
         self.run.add_llm_result(profile, model, res, start_time)
 
     @staticmethod
-    def get_query(inputs: dict[str, Any]) -> str:
-        return inputs.get("query", "")
+    def get_user_request(inputs: dict[str, Any]) -> str:
+        return inputs.get("request", "")
 
     def set_iter(self, frame: FunctionFrame, name: str, value: JsonValue) -> None:
         self.set_variable_val(frame, name, value)
@@ -428,7 +428,7 @@ class AgentExecutor:
         sysvar = SimpleNamespace()
         # Always added
         sysvar.inputs = self.inputs
-        sysvar.query = self.query
+        sysvar.request = self.user_request
         sysvar.secret = self.secrets
 
         # Optional
