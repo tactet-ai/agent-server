@@ -9,6 +9,7 @@ from __future__ import annotations
 from pydantic import JsonValue
 
 from tactet.common.enums import TraceType
+from tactet.common.sensitivestring import SensitiveString
 from tactet.execution.agent_executor import AgentExecutor, CommandExec, CommandInvocation
 
 
@@ -19,6 +20,6 @@ class VarCommand(CommandExec):
         assigned = []
         for aval in vallist:
             value = await executor.set_variable(function, aval, path)
-            assigned.append(f"{aval.pn()} = {str(value)[:200]}")
+            assigned.append(f"{aval.pn()} = {str(SensitiveString.safe_json({aval.name: value}, executor.secrets.known())[aval.name])[:200]}")
         executor.stream_iter.trace(lambda: "Set " + ", ".join(assigned), TraceType.output, inv.path)
 

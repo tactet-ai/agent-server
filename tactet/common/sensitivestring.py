@@ -5,12 +5,11 @@
 
 from __future__ import annotations
 
-import math
 import re
+from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import quote
 
-# JsonValue as in pydantic
 JsonValue = (
         str
         | int
@@ -23,221 +22,224 @@ JsonValue = (
 
 
 class SensitiveString:
-    # --- patterns & constants ---
 
-    # Key-name hints (for safe_string)
-    _SENSITIVE_KEYWORDS = re.compile(
-        r"""
-        (?i)                # case-insensitive
-        (
-            pass(word)?     | pwd
-          | secret
-          | api[_-]?key
-          | token
-          | bearer
-          | jwt
-          | auth
-          | session
-          | cookie
-          | private
-          | ssh
-          | cert
-          | credit
-          | card
-          | ssn
-        )
-        """,
-        re.VERBOSE,
+    _NAME_WORDS = frozenset({
+        "pass", "pwd", "passcode", "token", "auth", "authorization", "bearer", "jwt", "cookie", "session",
+        "signature", "sig", "sas", "otp", "totp", "hotp", "pin", "secret", "secrets", "csrf", "xsrf", "apikey",
+        "apitoken", "accesstoken", "refreshtoken", "idtoken", "authtoken", "sessionid", "sessiontoken",
+        "sessionkey", "accesskey", "accountkey", "privatekey", "secretkey", "clientsecret", "subscriptionkey",
+        "hmackey", "signingkey",
+    })
+    _NAME_CONTAINS = ("password", "passwd", "passphrase", "credential", "apikey")
+    _NOT_SECRET_KEYS = frozenset({
+        "primary", "foreign", "sort", "sorting", "partition", "range", "hash", "composite", "unique", "natural",
+        "surrogate", "cluster", "clustering", "shard", "routing", "dedup", "deduplication", "idempotency",
+        "cache", "row", "object", "map", "dict", "lookup", "group", "translation", "message", "column", "field",
+        "json", "item", "entry", "short", "hot", "public", "publishable", "file", "image", "asset", "label",
+        "tag", "music", "door", "answer", "redis", "kms", "attr", "attribute", "strategy", "wildcard", "tracker",
+        "fn", "function", "react", "list", "registry", "config", "setting", "settings", "env", "metadata",
+    })
+    _NOT_SECRET_TOKENS = frozenset({
+        "page", "next", "prev", "previous", "continuation", "pagination", "progress", "resumption", "sync",
+        "cursor", "idempotency", "request", "correlation", "cancellation", "cancel", "stop", "end", "start", "eos",
+        "bos", "pad", "unk", "sep", "mask", "special", "native", "logging", "max", "min", "design", "color",
+        "lexer", "parser", "syntax", "continue",
+    })
+    _NOT_SECRET_SESSIONS = frozenset({
+        "sync", "async", "synchronize", "db", "database", "http", "conference", "chat", "training", "class",
+        "game", "practice", "study", "workout", "tool", "sql", "orm", "requests", "aiohttp",
+    })
+    _NOT_SECRET_SIGNATURES = frozenset({"thought", "thinking", "function", "method"})
+    _SECRET_CODES = frozenset({
+        "recovery", "backup", "mfa", "otp", "totp", "verification", "auth", "authorization", "security", "access",
+    })
+    _TRAILING = frozenset({
+        "confirm", "confirmation", "new", "old", "current", "value", "plain", "raw", "b64", "base64", "enc",
+        "encrypted", "hash", "hashed", "str", "string", "header",
+    })
+    _NOT_A_VALUE = frozenset({
+        "count", "max", "min", "limit", "type", "url", "uri", "endpoint", "expires", "expiry", "expiration",
+        "ttl", "length", "size", "method", "mode", "scheme", "provider", "name", "required", "enabled", "version",
+        "format", "location", "path", "file", "hint", "rules", "policy", "status", "state",
+    })
+
+    _PRIVATE_KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+    _TOKEN_KINDS: tuple[tuple[str, str], ...] = (
+        ("API key", r"sk-[A-Za-z0-9_-]{20,}"),
+        ("Stripe key", r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{24,}"),
+        ("GitHub token", r"gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"),
+        ("GitLab token", r"glpat-[A-Za-z0-9_-]{20,}"),
+        ("Slack token", r"xox[abprs]-[A-Za-z0-9-]{10,}"),
+        ("AWS access key", r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
+        ("AWS session token", r"(?:IQoJb3JpZ2lu|FwoGZXIvYXdz)[A-Za-z0-9+/=]{40,}"),
+        ("Google API key", r"AIza[0-9A-Za-z_-]{35}"),
+        ("Google OAuth token", r"ya29\.[A-Za-z0-9_-]{20,}|GOCSPX-[A-Za-z0-9_-]{20,}"),
+        ("SendGrid key", r"SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"),
+        ("Twilio key", r"SK[0-9a-f]{32}"),
+        ("Mailgun key", r"key-[0-9a-f]{32}"),
+        ("Shopify token", r"shp(?:at|ss|ca|pa)_[0-9a-fA-F]{32}"),
+        ("Atlassian token", r"ATATT[A-Za-z0-9_=-]{40,}"),
+        ("DigitalOcean token", r"do[por]_v1_[0-9a-f]{64}"),
+        ("Vault token", r"hv[sb]\.[A-Za-z0-9_-]{20,}"),
+        ("Notion token", r"secret_[A-Za-z0-9]{43}|ntn_[A-Za-z0-9]{40,}"),
+        ("Linear key", r"lin_api_[A-Za-z0-9]{40}"),
+        ("Postman key", r"PMAK-[0-9a-f]{24}-[0-9a-f]{34}"),
+        ("PyPI token", r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}"),
+        ("Hugging Face token", r"hf_[A-Za-z0-9]{30,}"),
+        ("npm token", r"npm_[A-Za-z0-9]{30,}"),
+        ("Groq key", r"gsk_[A-Za-z0-9]{40,}"),
+        ("Replicate token", r"r8_[A-Za-z0-9]{30,}"),
+        ("Perplexity key", r"pplx-[A-Za-z0-9]{40,}"),
+        ("Telegram bot token", r"\d{8,10}:AA[A-Za-z0-9_-]{33}"),
+        ("Discord bot token", r"[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}"),
+        ("JWT", r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"),
     )
-
-    # Value-shape hints
-    _JWT_REGEX = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
-    _BASE64ISH_REGEX = re.compile(r"^[A-Za-z0-9+/=]{20,}$")
-    _HEX_LONG_REGEX = re.compile(r"^[0-9a-fA-F]{32,}$")
-    _EMAIL_REGEX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-    _CREDIT_CARD_DIGITS = re.compile(r"\b\d{13,19}\b")
-
-    _PRIVATE_KEY_MARKERS: tuple[str, ...] = (
-        "-----BEGIN PRIVATE KEY-----",
-        "-----BEGIN RSA PRIVATE KEY-----",
-        "-----BEGIN EC PRIVATE KEY-----",
-        "-----BEGIN OPENSSH PRIVATE KEY-----",
-        "-----BEGIN CERTIFICATE-----",
+    _TOKEN_FORMATS = re.compile(
+        r"(?<![A-Za-z0-9_-])(?:" + "|".join(f"(?P<t{i}>{p})" for i, (_, p) in enumerate(_TOKEN_KINDS))
+        + r")(?![A-Za-z0-9_-])"
     )
-
-    _SECRET_PREFIXES: tuple[str, ...] = (
-        "sk-",          # OpenAI etc
-        "rk_", "pk_live_", "pk_test_",
-        "ghp_", "gho_",      # GitHub PATs
-        "xoxb-", "xoxp-",    # Slack tokens
-        "AKIA", "ASIA",      # AWS access keys
-        "SG.",               # SendGrid
-        "RGAPI-",            # Riot API
-        "eyJ",               # very common JWT header prefix
+    _URL_SECRETS = re.compile(
+        r"(?P<telegram>(?<=/bot)\d{6,12}:[A-Za-z0-9_-]{30,})"
+        r"|(?<=hooks\.slack\.com/services/)(?P<slack>T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]+)"
+        r"|(?<=/api/webhooks/)(?P<discord>\d+/[A-Za-z0-9_-]{30,})"
     )
-
-    # For URI query param names + connection-string keys
-    _SENSITIVE_PARAM_SUBSTRINGS: tuple[str, ...] = (
-        "pass",
-        "pwd",
-        "password",
-        "secret",
-        "token",
-        "apikey",
-        "api_key",
-        "key",
-        "auth",
-        "signature",
-        "sig",
-        "sas",
-        "cred",
-        "credential",
-    )
-
+    _AUTH_SCHEME_VALUE = re.compile(r"(?i)\b(Bearer|Basic)[ \t]+(?=[^\s]*[A-Za-z0-9])([A-Za-z0-9._~+/-]{16,}=*)")
+    _SPLIT_NAME = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+")
 
     @staticmethod
-    def _to_str(value: Any) -> str:
-        if isinstance(value, (bytes, bytearray)):
-            return value.decode("utf-8", errors="ignore").strip()
-        return str(value).strip()
+    def _marker(reason: str) -> str:
+        return f"[masked: {reason}]"
 
     @staticmethod
-    def _mask_value_str(s: str) -> str:
-        if not s:
-            return "***"
-        if len(s) <= 2:
-            return "***"
-        return f"{s[0]}***{s[-1]}"
+    def _is_marker(value: str) -> bool:
+        return value.startswith("[masked")
 
     @classmethod
-    def _is_sensitive_param_name(cls, name: str) -> bool:
-        lowered = name.lower()
-        return any(fragment in lowered for fragment in cls._SENSITIVE_PARAM_SUBSTRINGS)
-
-    @staticmethod
-    def _shannon_entropy(s: str) -> float:
-        if not s:
-            return 0.0
-        freq: dict[str, int] = {}
-        for ch in s:
-            freq[ch] = freq.get(ch, 0) + 1
-        length = len(s)
-        entropy = 0.0
-        for count in freq.values():
-            p = count / length
-            entropy -= p * math.log2(p)
-        return entropy
-
-    @staticmethod
-    def _luhn_check(number: str) -> bool:
-        total = 0
-        reverse_digits = number[::-1]
-        for idx, ch in enumerate(reverse_digits):
-            d = ord(ch) - 48  # int(ch)
-            if idx % 2 == 1:
-                d *= 2
-                if d > 9:
-                    d -= 9
-            total += d
-        return total % 10 == 0
+    def _name_parts(cls, name: str) -> list[str]:
+        parts: list[str] = []
+        for chunk in re.split(r"[^A-Za-z0-9]+", name):
+            parts.extend(p.lower() for p in cls._SPLIT_NAME.findall(chunk))
+        return parts
 
     @classmethod
-    def _string_looks_sensitive(cls, key: str | None, s: str) -> bool:
-        if not s:
-            return False
-
-        # Key name hints
-        if key and cls._SENSITIVE_KEYWORDS.search(key):
-            return True
-
-        # Private key / cert blocks
-        if any(marker in s for marker in cls._PRIVATE_KEY_MARKERS):
-            return True
-
-        # Known secret prefixes
-        if any(s.startswith(pref) for pref in cls._SECRET_PREFIXES):
-            return True
-
-        # Tokens / hashes
-        if cls._JWT_REGEX.match(s):
-            return True
-        if cls._BASE64ISH_REGEX.match(s):
-            return True
-        if cls._HEX_LONG_REGEX.match(s):
-            return True
-
-        # PII-ish things
-        if cls._EMAIL_REGEX.search(s):
-            return True
-
-        for m in cls._CREDIT_CARD_DIGITS.finditer(s):
-            digits = m.group(0)
-            if cls._luhn_check(digits):
-                return True
-
-        if re.search(r"\b\d{3}-\d{2}-\d{4}\b", s):  # SSN-like
-            return True
-
-        # High-entropy long strings
-        if len(s) >= 16:
-            if s.startswith("http://"):
-                s = s.removeprefix("http://")
-            elif s.startswith("https://"):
-                s = s.removeprefix("https://")
-            ent = cls._shannon_entropy(s)
-            if ent >= 3.5:
-                return True
-
-        return False
-
+    def _name_reason(cls, name: str | None) -> str | None:
+        if not name:
+            return None
+        parts = cls._name_parts(name)
+        while parts and (parts[-1] in cls._TRAILING or parts[-1].isdigit()):
+            parts.pop()
+        if not parts or any(p in cls._NOT_A_VALUE for p in parts):
+            return None
+        last = parts[-1]
+        prev = parts[-2] if len(parts) > 1 else ""
+        if last == "key":
+            if not prev:
+                return "key"
+            return None if prev in cls._NOT_SECRET_KEYS else f"{prev} key"
+        if last == "code":
+            return f"{prev} code" if prev in cls._SECRET_CODES else None
+        if last == "id":
+            return "session id" if prev == "session" else None
+        if ((last == "token" and prev in cls._NOT_SECRET_TOKENS) or (last == "session" and prev in cls._NOT_SECRET_SESSIONS)
+                or (last in ("signature", "sig") and prev in cls._NOT_SECRET_SIGNATURES)):
+            return None
+        for word in (last, prev + last):
+            for w in cls._NAME_CONTAINS:
+                if w in word:
+                    return w
+            if word in cls._NAME_WORDS:
+                return word
+        return None
 
     @classmethod
-    def safe_connection_string(cls, connection_string: str) -> str:
-        s = cls._to_str(connection_string)
+    def is_sensitive_name(cls, name: str | None) -> bool:
+        return cls._name_reason(name) is not None
+
+    @staticmethod
+    def _secret_forms(secrets: Mapping[str, str] | None) -> list[tuple[str, str]]:
+        forms: dict[str, str] = {}
+        for name, value in (secrets or {}).items():
+            if value and len(value) >= 6:
+                forms.setdefault(value, name)
+                forms.setdefault(quote(value, safe=""), name)
+        return sorted(forms.items(), key=lambda f: len(f[0]), reverse=True)
+
+    @classmethod
+    def _token_marker(cls, m: re.Match[str]) -> str:
+        return cls._marker(next(cls._TOKEN_KINDS[int(k[1:])][0] for k, v in m.groupdict().items() if v))
+
+    @classmethod
+    def _mask_in_text(cls, s: str, forms: list[tuple[str, str]]) -> str:
+        for form, name in forms:
+            if form in s:
+                s = s.replace(form, cls._marker(f"secret {name}"))
+        s = cls._TOKEN_FORMATS.sub(cls._token_marker, s)
+        s = cls._URL_SECRETS.sub(lambda m: cls._marker(f"{m.lastgroup.capitalize()} token"), s)
+        return cls._AUTH_SCHEME_VALUE.sub(
+            lambda m: f"{m.group(1)} " + cls._marker("bearer token" if m.group(1).lower() == "bearer" else "basic credentials"), s)
+
+    @staticmethod
+    def _looks_like_credential(value: Any) -> bool:
+        v = str(value)
+        return len(v) >= 16 and not re.search(r"\s", v) and bool(re.search(r"[A-Za-z]", v)) and bool(re.search(r"\d", v))
+
+    _NAMED_SECRET = re.compile(r"(?i)(?:(?:bearer|basic|token|apikey)\s+)?\[masked: secret [^\]]+\]")
+
+    @classmethod
+    def _named_secret(cls, value: Any, forms: list[tuple[str, str]]) -> str | None:
+        if not isinstance(value, str) or not forms:
+            return None
+        masked = cls._mask_in_text(value, forms)
+        return masked if cls._NAMED_SECRET.fullmatch(masked) else None
+
+    @classmethod
+    def _mask_string(cls, s: str, forms: list[tuple[str, str]]) -> str:
+        if cls._PRIVATE_KEY_BLOCK.search(s):
+            return cls._marker("private key")
+        if re.match(r"https?://\S+$", s):
+            return cls._safe_url(s, forms)
+        return cls._mask_in_text(s, forms)
+
+    @classmethod
+    def _mask_query(cls, query: str) -> str:
+        out: list[str] = []
+        for part in query.split("&"):
+            name, eq, _value = part.partition("=")
+            reason = cls._name_reason(name) if eq else None
+            if reason == "key" and not cls._looks_like_credential(_value):
+                reason = None
+            out.append(f"{name}={cls._marker(reason)}" if reason else part)
+        return "&".join(out)
+
+    @classmethod
+    def safe_connection_string(cls, connection_string: str, secrets: Mapping[str, str] | None = None) -> str:
+        s = str(connection_string).strip()
         if not s:
             return s
+        forms = cls._secret_forms(secrets)
 
-        if re.match(r"^[A-Za-z][A-Za-z0-9+.\-]*://", s):
-            # Mask the password in "scheme://user:PASSWORD@" (username kept, like ODBC keeps User Id).
-            masked = re.sub(
-                r"(://[^:/?#@\s]+):([^@\s]*)@",
-                lambda m: f"{m.group(1)}:{cls._mask_value_str(m.group(2))}@",
-                s,
-                count=1,
-            )
-            # Also mask sensitive query-param values: "...?password=xyz&sslkey=abc".
-            if "?" in masked:
-                head, _, query = masked.partition("?")
-                masked_q: list[str] = []
-                for part in query.split("&"):
-                    if "=" in part:
-                        name, value = part.split("=", 1)
-                        if cls._is_sensitive_param_name(name):
-                            masked_q.append(f"{name}={cls._mask_value_str(value)}")
-                            continue
-                    masked_q.append(part)
-                masked = f"{head}?{'&'.join(masked_q)}"
-            return masked
+        if cls._URL_PARTS.match(s):
+            return cls._mask_in_text(cls._mask_url_parts(s), forms)
 
         parts: list[str] = []
         buf: list[str] = []
-        quote: str | None = None
+        quote_ch: str | None = None
         i = 0
         while i < len(s):
             ch = s[i]
             i += 1
-            if quote == "}" and ch == "}" and s[i:i + 1] == "}":
+            if quote_ch == "}" and ch == "}" and s[i:i + 1] == "}":
                 buf.append("}}")
                 i += 1
-            elif quote:
+            elif quote_ch:
                 buf.append(ch)
-                if ch == quote:
-                    quote = None
+                if ch == quote_ch:
+                    quote_ch = None
             elif ch in ("'", '"'):
-                quote = ch
+                quote_ch = ch
                 buf.append(ch)
             elif ch == "{":
-                quote = "}"
+                quote_ch = "}"
                 buf.append(ch)
             elif ch == ";":
                 parts.append("".join(buf))
@@ -247,235 +249,116 @@ class SensitiveString:
         parts.append("".join(buf))
 
         masked_parts: list[str] = []
-
-        for part in parts:
-            raw = part
+        for raw in parts:
             stripped = raw.strip()
             if not stripped or "=" not in stripped:
-                # Empty / not key=value / comments – keep as-is
                 masked_parts.append(raw)
                 continue
+            leading = raw[:len(raw) - len(raw.lstrip(" "))]
+            key, _value = raw[len(leading):].split("=", 1)
+            reason = cls._name_reason(key.strip())
+            masked_parts.append(f"{leading}{key}={cls._marker(reason)}" if reason else raw)
 
-            # Preserve leading spaces
-            leading_len = len(raw) - len(raw.lstrip(" "))
-            leading = raw[:leading_len]
-            rest = raw[leading_len:]
-
-            key, value = rest.split("=", 1)
-            key_stripped = key.strip()
-
-            if not cls._is_sensitive_param_name(key_stripped):
-                masked_parts.append(raw)
-                continue
-
-            # Handle quotes around value ("abc", 'abc')
-            value_stripped = value.strip()
-            if value_stripped and value_stripped[0] in ("'", '"') and value_stripped[-1] == value_stripped[0]:
-                quote = value_stripped[0]
-                inner = value_stripped[1:-1]
-                masked_inner = cls._mask_value_str(inner)
-                new_value = f"{quote}{masked_inner}{quote}"
-            elif value_stripped.startswith("{") and value_stripped.endswith("}"):
-                new_value = "{" + cls._mask_value_str(value_stripped[1:-1]) + "}"
-            else:
-                new_value = cls._mask_value_str(value_stripped) if value_stripped else "***"
-
-            masked_parts.append(f"{leading}{key}={new_value}")
-
-        return ";".join(masked_parts)
-
+        return cls._mask_in_text(";".join(masked_parts), forms)
 
     @classmethod
-    def safe_url(cls, url: str) -> str:
-        s = cls._to_str(url)
-        if not s:
-            return s
+    def safe_url(cls, url: str, secrets: Mapping[str, str] | None = None) -> str:
+        return cls._safe_url(url, cls._secret_forms(secrets))
 
-        try:
-            parsed = urlparse(s)
-        except ValueError:
-            return "[unreadable URL]"
-        if parsed.scheme not in ("http", "https"):
-            # Not a URL we recognize → return unchanged
-            return s
-
-        # Mask userinfo: user:pass@
-        try:
-            username = parsed.username
-            password = parsed.password
-            hostname = parsed.hostname
-            port = parsed.port
-        except ValueError:
-            return f"{parsed.scheme}://[unreadable URL]"
-
-        netloc = ""
-        if username is not None or password is not None:
-            user_part = cls._mask_value_str(username) if username is not None else "***"
-            netloc += user_part
-            if password is not None:
-                netloc += ":" + cls._mask_value_str(password)
-            netloc += "@"
-
-        if hostname:
-            netloc += f"[{hostname}]" if ":" in hostname else hostname
-        if port is not None:
-            netloc += f":{port}"
-
-        if not netloc:
-            netloc = parsed.netloc
-
-            # Mask sensitive query parameters while preserving original encoding.
-        if parsed.query:
-            query_parts = parsed.query.split("&")
-            masked_query_parts: list[str] = []
-
-            for part in query_parts:
-                if "=" not in part:
-                    masked_query_parts.append(part)
-                    continue
-
-                name, value = part.split("=", 1)
-
-                if cls._is_sensitive_param_name(name):
-                    masked_query_parts.append(f"{name}={cls._mask_value_str(value)}")
-                else:
-                    masked_query_parts.append(part)
-
-            masked_query = "&".join(masked_query_parts)
-        else:
-            masked_query = parsed.query
-
-        masked = parsed._replace(netloc=netloc, query=masked_query)
-        return urlunparse(masked)
-
+    _URL_PARTS = re.compile(r"^([A-Za-z][A-Za-z0-9+.\-]*://)([^/?#]*)(.*)$", re.DOTALL)
 
     @classmethod
-    def safe_dict(cls, data: dict[str, JsonValue] | None) -> dict[str, JsonValue]:
+    def _mask_url_parts(cls, s: str) -> str:
+        m = cls._URL_PARTS.match(s)
+        if not m:
+            return s
+        scheme, netloc, rest = m.groups()
+        if "@" in netloc:
+            userinfo, host = netloc.rsplit("@", 1)
+            if ":" in userinfo:
+                user = userinfo.split(":", 1)[0]
+                netloc = f"{user}:{cls._marker('password')}@{host}"
+            elif cls._looks_like_credential(userinfo):
+                netloc = f"{cls._marker('URL credentials')}@{host}"
+        before_hash, hash_sign, fragment = rest.partition("#")
+        path, question, query = before_hash.partition("?")
+        if question:
+            before_hash = f"{path}?{cls._mask_query(query)}"
+        return f"{scheme}{netloc}{before_hash}{hash_sign}{fragment}"
 
-        def _scrub(value: JsonValue, key: str | None) -> JsonValue:
-            # dict -> build a new dict
+    @classmethod
+    def _safe_url(cls, url: str, forms: list[tuple[str, str]]) -> str:
+        s = str(url).strip()
+        return cls._mask_in_text(cls._mask_url_parts(s), forms) if s else s
+
+    @classmethod
+    def safe_json(cls, data: Any, secrets: Mapping[str, str] | None = None) -> Any:
+        forms = cls._secret_forms(secrets)
+
+        def _scrub(value: Any, reason: str | None) -> Any:
             if isinstance(value, dict):
-                return {k: _scrub(v, k) for k, v in value.items()}
-
-            # list -> build a new list
-            if isinstance(value, list):
-                return [_scrub(item, key) for item in value]
-
-            # primitive
-            s = cls._to_str(value)
-            if cls._string_looks_sensitive(key, s):
-                return cls._mask_value_str(s)
-
+                return {k: _scrub(v, cls._name_reason(str(k))) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [_scrub(item, reason) for item in value]
+            if value is None or isinstance(value, bool):
+                return value
+            if reason and (reason != "key" or cls._looks_like_credential(value)):
+                return cls._named_secret(value, forms) or cls._marker(reason)
+            if isinstance(value, str):
+                return cls._mask_string(value, forms)
             return value
 
-        if not data:
-            return {}
-
-        # Top-level is dict[str, JsonValue]; keep type consistent
-        return _scrub(data, None)  # type: ignore[return-value]
-
+        return _scrub(data, None)
 
     @classmethod
-    def safe_text(cls, text: Any) -> str:
-        s = cls._to_str(text)
+    def safe_dict(cls, data: dict[str, JsonValue] | None, secrets: Mapping[str, str] | None = None) -> dict[str, JsonValue]:
+        return cls.safe_json(data, secrets) if data else {}
+
+    _TEXT_NAME = (
+        r"(?:proxy-authorization|authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|"
+        r"id[_-]?token|auth[_-]?token|token|client[_-]?secret|secret|password|passwd|pwd|session[_-]?id|"
+        r"cookie|signature|sig|credentials?|csrf[_-]?token|xsrf[_-]?token)"
+    )
+    _TEXT_PAIR = re.compile(
+        rf"""
+        (?P<prefix>
+            (?<![A-Za-z0-9_-])["']?(?P<key>[A-Za-z0-9_-]*?(?P<name>{_TEXT_NAME}))["']?
+            [ \t]*(?:=>|:|=)[ \t]*
+            (?:(?:bearer|basic|token|apikey)[ \t]+)?
+        )
+        (?:
+            (?P<quote>["'])(?P<quoted>[^"'\r\n]+)(?P=quote)
+          | (?P<value>[^"',;\s}}\])(]++)(?!\()
+        )
+        """,
+        re.VERBOSE | re.IGNORECASE,
+    )
+
+    @classmethod
+    def safe_text(cls, text: Any, secrets: Mapping[str, str] | None = None) -> str:
+        s = str(text).strip()
         if not s:
             return s
+        if cls._PRIVATE_KEY_BLOCK.search(s):
+            return cls._marker("private key")
+        forms = cls._secret_forms(secrets)
+        s = re.sub(r"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s\"'<>]+", lambda m: cls._mask_url_parts(m.group(0)), s)
 
-        # Private key / cert blocks: do not try to preserve content.
-        if any(marker in s for marker in cls._PRIVATE_KEY_MARKERS):
-            return "[redacted private key or certificate block]"
+        def _pair(m: re.Match[str]) -> str:
+            if cls._name_reason(m.group("key")) is None:
+                return m.group(0)
+            reason = re.sub(r"[-_]", " ", m.group("name").lower())
+            if m.group("quoted") is not None:
+                quoted = m.group("quoted")
+                if len(quoted) < 4 or cls._is_marker(quoted):
+                    return m.group(0)
+                q = m.group("quote")
+                return f"{m.group('prefix')}{q}{cls._marker(reason)}{q}"
+            value = m.group("value")
+            scheme_word = re.search(r"(?i)(?:bearer|basic|token|apikey)[ \t]+$", m.group("prefix"))
+            if len(value) < 6 or not value[0].isalnum() or not (scheme_word or re.search(r"\d", value)):
+                return m.group(0)
+            return f"{m.group('prefix')}{cls._marker(reason)}"
 
-        # Mask URLs embedded in the error text.
-        def _mask_url_match(match: re.Match[str]) -> str:
-            return cls.safe_url(match.group(0))
-
-        s = re.sub(r"https?://[^\s\"'<>]+", _mask_url_match, s)
-
-        sensitive_name = (
-            r"(?:"
-            r"authorization|proxy-authorization|x-api-key|api[_-]?key|apikey|"
-            r"access[_-]?token|refresh[_-]?token|id[_-]?token|token|secret|"
-            r"client[_-]?secret|password|passwd|pwd|bearer|session|cookie|"
-            r"signature|sig|credential|credentials|auth"
-            r")"
-        )
-
-        pattern = re.compile(
-            rf"""
-            (?ix)
-            (?P<prefix>
-                ["']?{sensitive_name}["']?
-                \s*
-                (?:
-                    :|=|
-                    =>
-                )
-                \s*
-                (?:
-                    (?:bearer|basic|token|apikey)\s+
-                )?
-            )
-            (?:
-                (?P<quote>["'])
-                (?P<quoted>[^"'\r\n]+)
-                (?P=quote)
-                |
-                (?P<value>
-                    [^"',;\s\}}\]\)]+
-                )
-            )
-            """,
-            re.VERBOSE,
-        )
-
-        def _mask_kv_match(match: re.Match[str]) -> str:
-            if match.group("quoted") is not None:
-                quote = match.group("quote")
-                return f"{match.group('prefix')}{quote}{cls._mask_value_str(match.group('quoted'))}{quote}"
-            return f"{match.group('prefix')}{cls._mask_value_str(match.group('value'))}"
-
-        s = pattern.sub(_mask_kv_match, s)
-
-        s = re.sub(
-            r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})",
-            lambda m: f"{m.group(1)} " + cls._mask_value_str(m.group(2)),
-            s,
-        )
-
-        # Known secret-looking standalone tokens.
-        token_pattern = re.compile(
-            r"""
-            (?x)
-            \b(
-                sk-[A-Za-z0-9_-]{8,} |
-                rk_[A-Za-z0-9_-]{8,} |
-                pk_(?:live|test)_[A-Za-z0-9_-]{8,} |
-                gh[po]_[A-Za-z0-9_]{8,} |
-                xox[bp]-[A-Za-z0-9-]{8,} |
-                AKIA[0-9A-Z]{12,} |
-                ASIA[0-9A-Z]{12,} |
-                SG\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,} |
-                RGAPI-[A-Za-z0-9-]{8,} |
-                eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+
-            )\b
-            """,
-            re.VERBOSE,
-        )
-
-        s = token_pattern.sub(lambda m: cls._mask_value_str(m.group(1)), s)
-
-        # Long JWTs that do not start with eyJ.
-        s = re.sub(
-            r"\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
-            lambda m: cls._mask_value_str(m.group(0)),
-            s,
-        )
-
-        # Credit cards / SSN-like values.
-        s = cls._CREDIT_CARD_DIGITS.sub(
-            lambda m: cls._mask_value_str(m.group(0)) if cls._luhn_check(m.group(0)) else m.group(0),
-            s,
-        )
-        s = re.sub(r"\b\d{3}-\d{2}-\d{4}\b", "***-**-****", s)
-
-        return s
+        s = cls._TEXT_PAIR.sub(_pair, s)
+        return cls._mask_in_text(s, forms)

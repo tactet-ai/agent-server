@@ -29,13 +29,18 @@ class SecretsManager:
             return self._fetched[name]
         cached = self._cached(name)
         if cached is not None:
+            self._fetched[name] = cached
             return cached
         if self._model.secretSource == SecretSource.vault:
             if name in self._failed:
                 raise self._failed[name]
             raise ShowMessage(f"Secret {name!r} was not fetched before the agent ran, and a vault secret cannot be "
                               f"read while it runs.")
-        return self._keep(name, self._read_local(name))
+        self._fetched[name] = self._keep(name, self._read_local(name))
+        return self._fetched[name]
+
+    def known(self) -> dict[str, str]:
+        return dict(self._fetched)
 
     async def prefetch(self, names: list[str]) -> None:
         for name in names:

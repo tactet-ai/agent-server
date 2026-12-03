@@ -8,6 +8,7 @@ from pydantic import JsonValue, ValidationError
 from tactet.common.enums import AgentWords, TraceType
 from tactet.common.exceptions import ShowMessage
 from tactet.common.jsonvalidation import JsonValidator
+from tactet.common.sensitivestring import SensitiveString
 from tactet.common.typechecker import ExpectedType
 from tactet.execution.agent_executor import AgentExecutor, CommandExec, AskException, CommandInvocation
 from tactet.execution.statenodes import AskCommandNode
@@ -41,7 +42,7 @@ class AskCommand(CommandExec):
                                            TraceType.input, inv.path)
                 raise AskException(node=AskCommandNode(), ask_input={ASK_KEY: inputs})
             given = {ai.name: answers[ai.name] for ai in new_list if ai.name in answers}
-            executor.stream_iter.trace(lambda: f"The user answered: {given}", TraceType.output, inv.path)
+            executor.stream_iter.trace(lambda: f"The user answered: {SensitiveString.safe_json(given, executor.secrets.known())}", TraceType.output, inv.path)
             return given
 
         executor.stream_iter.trace(lambda: f"Asking the user for {[ai.name for ai in new_list]} "

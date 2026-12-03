@@ -9,6 +9,7 @@ from __future__ import annotations
 from pydantic import JsonValue
 
 from tactet.common.enums import TraceType
+from tactet.common.sensitivestring import SensitiveString
 from tactet.common.flowcontrol import ReturnFunctionException
 from tactet.execution.agent_executor import AgentExecutor, CommandExec, CommandInvocation
 
@@ -17,5 +18,5 @@ class ReturnCommand(CommandExec):
     async def exec_command(self, inv: CommandInvocation, executor: AgentExecutor) -> JsonValue:
         function, command, path = inv.frame, inv.command, inv.path
         val = await executor.scalar_value(function, command, path)
-        executor.stream_iter.trace(lambda: f"Returning from function {function.name!r}: {str(val)[:500]}", TraceType.output, inv.path)
+        executor.stream_iter.trace(lambda: f"Returning from function {function.name!r}: {str(SensitiveString.safe_json(val, executor.secrets.known()))[:500]}", TraceType.output, inv.path)
         raise ReturnFunctionException(val)

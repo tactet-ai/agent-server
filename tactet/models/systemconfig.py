@@ -387,11 +387,10 @@ class SysVar(BaseModel):
 
 class AgentValidationModel(BaseModel):
     type: Literal[SystemConfigPart.validation] = Field(default=SystemConfigPart.validation, title="Config part", description="Identifies which configuration part this is.")
-    maxIterationLoops: int = Field(default=10_000, title="Max loop iterations",
+    maxIterationLoops: int = Field(default=1_000_000, title="Max loop iterations",
                                    description="The most iterations a 'while' or 'for' may run. A loop inside a loop is counted separately.", ge=0)
     yieldLoopsAfter: int = Field(default=1_000, ge=1, title="Yield loops after", description="How many iterations a loop runs before yielding, so the agent's time limit can be checked.")
     dbMaxRows: int = Field(default=10000, title="Max rows from a db call", description="The most rows a single db command may return.")
-    agentMaxLength: int = Field(default=20480, title="Max agent length", description="The most characters an agent definition may contain.")
     streamHeartbeat: int = Field(default=15, title="Stream heartbeat (seconds)", description="How often a noop is sent on an idle output stream, in seconds, so browsers and proxies do not close it while the agent works.", ge=1)
 
 class EvalAllowlistModel(BaseModel):
@@ -420,10 +419,11 @@ class OperatorMappingModel(BaseModel):
     matmult: OperatorMappingAction = Field(default_factory=OperatorMappingAction, title="Matrix multiply (@)", description="Whether the matrix multiplication operator is allowed in agent expressions, and how it is evaluated.")
 
 class CompileOptions(BaseModel):
-    type: Literal[SystemConfigPart.operators] = Field(default=SystemConfigPart.operators, title="Config part", description="Identifies which configuration part this is.")
+    type: Literal[SystemConfigPart.compile] = Field(default=SystemConfigPart.compile, title="Config part", description="Identifies which configuration part this is.")
     operators: OperatorMappingModel = Field(default_factory=OperatorMappingModel, title="Operators", description="Which Python operators agent expressions may use, and how each is evaluated.")
     maxComprehensionDepth: int = Field(default=4, title="Max comprehension depth", description="How deeply comprehensions may be nested in an expression.")
     maxGeneratorsInComprehension: int = Field(default=3, title="Max generators per comprehension", description="How many 'for' clauses a single comprehension may have.")
+    agentMaxLength: int = Field(default=20480, title="Max agent length", description="The most characters an agent definition may contain.")
 
 class AgentServerRoute(StrEnum):
     owner = auto()

@@ -34,7 +34,7 @@ class DbCommand(CommandExec):
         params = executor.param(function, command, command_ns, AgentWords.params, ExpectedType.dictstrt)
         timeout = executor.param(function, command, command_ns, AgentWords.timeout, ExpectedType.numbert)
 
-        executor.stream_iter.trace(lambda: f"Calling Database with connection_string = {SensitiveString.safe_connection_string(connection_string)}, sql = {sql}", TraceType.input, inv.path)
+        executor.stream_iter.trace(lambda: f"Calling Database with connection_string = {SensitiveString.safe_connection_string(connection_string, executor.secrets.known())}, sql = {sql}", TraceType.input, inv.path)
         results =  await executor.runtime.db_connections.run_sql(profile_name, connection_pool, connection_string, pool_key or "", sql, params, timeout)
         executor.stream_iter.trace(lambda: f"Database query returned {len(results)} rows", TraceType.output, inv.path)
         return results

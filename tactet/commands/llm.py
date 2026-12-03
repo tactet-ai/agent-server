@@ -223,7 +223,7 @@ class LlmCommand(CommandExec):
                         executor.stream_iter.trace(lambda: "Continuing the tool calls the LLM had already returned", TraceType.flow, inv.path)
                         tool_replay_index = replay_index
                     else:
-                        executor.stream_iter.trace(lambda: f"Calling LLM, request = {json.dumps(SensitiveString.safe_dict(llmreq.model_dump()), indent=2)}", TraceType.input, inv.path)
+                        executor.stream_iter.trace(lambda: f"Calling LLM, request = {json.dumps(SensitiveString.safe_dict(llmreq.model_dump(), executor.secrets.known()), indent=2)}", TraceType.input, inv.path)
                         def hook_args(**more: Any) -> dict[str, Any]:
                             return {"convid": executor.convid, "agentName": executor.agent_name,
                                     "userEmail": executor.user_email, "profile": llm_name,
@@ -257,13 +257,13 @@ class LlmCommand(CommandExec):
                                 executor.stream_iter.trace(lambda: f"LLM returned invalid or empty JSON arguments for tool {tool_name!r}", TraceType.error, inv.path)
 
                             if prefix == AgentWords.function:
-                                executor.stream_iter.trace(lambda: f"Function {tool_name} with args {json.dumps(parsed_args, indent=2)}", TraceType.tool, inv.path)
+                                executor.stream_iter.trace(lambda: f"Function {tool_name} with args {json.dumps(SensitiveString.safe_json(parsed_args, executor.secrets.known()), indent=2)}", TraceType.tool, inv.path)
                                 if tool_name not in executor.agent.functions:
                                     raise ShowMessage(f"LLM returned an unknown function in the agent for tool call: {tool_name}")
                                 tool_names.append((prefix, tool_name, parsed_args, None))
                             elif prefix == AgentWords.mcp:
                                 prefix, tool_name = Mcp.get_split_name(tool_name)
-                                executor.stream_iter.trace(lambda: f"MCP tool {prefix}.{tool_name} with args {json.dumps(parsed_args, indent=2)}", TraceType.tool, inv.path)
+                                executor.stream_iter.trace(lambda: f"MCP tool {prefix}.{tool_name} with args {json.dumps(SensitiveString.safe_json(parsed_args, executor.secrets.known()), indent=2)}", TraceType.tool, inv.path)
                                 mcp = executor.mcps.get(prefix)
                                 if not mcp:
                                     raise ShowMessage(f"Unexpected MCP call from LLM: {prefix}")
@@ -276,7 +276,7 @@ class LlmCommand(CommandExec):
                         for i in range(len(responses), len(tool_names)):
                             prefix, tool_name, parsed_args, mcp = tool_names[i]
                             if mcp:
-                                response = await mcp.call_tool(tool_name, parsed_args, executor.stream_iter)
+                                response = await mcp.call_tool(tool_name, parsed_args, executor.stream_iter, executor.secrets.known())
                             else:
                                 try:
                                     response = await self.execute_task(executor, tool_name, parsed_args, tool_replay_index)
@@ -295,7 +295,7 @@ class LlmCommand(CommandExec):
                             prefix, tool_name, _args, _mcp = tool_names[i]
 
                             executor.stream_iter.trace(lambda: f"Call to {prefix} {tool_name} {"succeeded" if tool_response.success else "failed"} with the "
-                                                               f"response: {json.dumps(tool_response.response, indent=2) if tool_response.success else tool_response.error_message}", TraceType.tool, inv.path)
+                                                               f"response: {json.dumps(SensitiveString.safe_json(tool_response.response, executor.secrets.known()), indent=2) if tool_response.success else SensitiveString.safe_text(tool_response.error_message, executor.secrets.known())}", TraceType.tool, inv.path)
                             tool_succeeded &= tool_response.success
                             if tool_response.success:
                                 trs.responses.append(ToolResult(id=tool.id, name=tool.name, result=tool_response.response or {}))
@@ -308,7 +308,7 @@ class LlmCommand(CommandExec):
                     elif isinstance(asst.response, ContentOutput):
                         got_asst_response = True
                         self.drop_tool_calls(prompt, nof_prompt_elements)
-                        executor.stream_iter.trace(lambda: f"LLM returned content: {asst.response.model_dump_json(indent=2, exclude_none=True)}", TraceType.output, inv.path)
+                        executor.stream_iter.trace(lambda: f"LLM returned content: {SensitiveString.safe_text(asst.response.model_dump_json(indent=2, exclude_none=True), executor.secrets.known())}", TraceType.output, inv.path)
                         if stream_output:
                             executor.add_output_part(LlmResponse(llmres))
                         return LlmResponse(llmres).get_text()

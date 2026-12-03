@@ -369,7 +369,7 @@ async def _check_rewrite_targets(model: CompileOptions, request: Request):
 async def updateSystemConfigPart(item: UpdateSystemConfigPartModel, request: Request)-> UpdateConfigPartResponseModel:
     if item.configValue.type == SystemConfigPart.apiConnectionPools:
         await _check_pools_not_in_use(item.configValue, request)
-    elif item.configValue.type == SystemConfigPart.operators:
+    elif item.configValue.type == SystemConfigPart.compile:
         for _op, action in item.configValue.operators:
             if not action.allow:
                 action.rewrite = ""

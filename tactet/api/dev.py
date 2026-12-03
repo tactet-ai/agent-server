@@ -36,8 +36,8 @@ dev_router = APIRouter(prefix="/api/dev", tags=["dev"])
 
 
 def _check_definition_length(definition: AgentType | None) -> None:
-    if definition and len(definition) > Runtime.current().validation.agentMaxLength:
-        raise ShowMessage(f"Agent definition has to be less than {Runtime.current().validation.agentMaxLength} characters, including comments.")
+    if definition and len(definition) > Runtime.current().compile_options.agentMaxLength:
+        raise ShowMessage(f"Agent definition has to be less than {Runtime.current().compile_options.agentMaxLength} characters, including comments.")
 
 
 _MAX_ENCRYPTED_CONST = 50_000

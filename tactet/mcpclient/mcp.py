@@ -125,29 +125,31 @@ class Mcp:
             return "Unknown error"
 
 
-    async def call_tool(self, tool_name: str, args: dict[str, JsonValue], stream_iter: StreamIter) -> ToolResponse:
+    async def call_tool(self, tool_name: str, args: dict[str, JsonValue], stream_iter: StreamIter,
+                        secrets: dict[str, str] | None = None) -> ToolResponse:
+        safe_args = SensitiveString.safe_json(args, secrets)
         try:
             result = await self.client.call_tool(tool_name, args)
             if result.is_error:
                 error_message = self._get_error_message(result.content)
-                stream_iter.trace(lambda: f"MCP server returned an error message when calling MCP tool {self.mcp_name}.{tool_name} with args {args}: {error_message}", TraceType.error)
+                stream_iter.trace(lambda: f"MCP server returned an error message when calling MCP tool {self.mcp_name}.{tool_name} with args {safe_args}: {SensitiveString.safe_text(error_message, secrets)}", TraceType.error)
                 return ToolResponse(recoverable=True, error_message=error_message)
             elif result.structured_content:
-                stream_iter.trace(lambda: f"MCP server returned a tool response: {result.structured_content}", TraceType.tool)
+                stream_iter.trace(lambda: f"MCP server returned a tool response: {SensitiveString.safe_json(result.structured_content, secrets)}", TraceType.tool)
                 return ToolResponse(success=True, response=result.structured_content)
             else:
-                stream_iter.trace(lambda: f"MCP server returned content: {result.content}", TraceType.tool)
+                stream_iter.trace(lambda: f"MCP server returned content: {SensitiveString.safe_text(result.content, secrets)}", TraceType.tool)
                 return ToolResponse(success=True, response=self._flatten_for_llm(result.content))
         except McpError as e:
             if e.error.message:
                 recoverable = e.error.code in self.mcp_server.retryableErrorCodes
-                stream_iter.trace(lambda e=e: f"MCP server responded with error when calling MCP tool {self.mcp_name}.{tool_name} with args {args}: Error Code - {e.error.code}, Error Message - {e.error.message}", TraceType.error)
+                stream_iter.trace(lambda e=e: f"MCP server responded with error when calling MCP tool {self.mcp_name}.{tool_name} with args {safe_args}: Error Code - {e.error.code}, Error Message - {SensitiveString.safe_text(e.error.message, secrets)}", TraceType.error)
                 return ToolResponse(recoverable=recoverable, error_message=f"Error calling MCP tool {self.mcp_name}.{tool_name}: {e.error.message}")
             else:
-                stream_iter.trace(lambda: f"Irrecoverable error when calling MCP tool {self.mcp_name}.{tool_name} with args {args}", TraceType.error)
+                stream_iter.trace(lambda: f"Irrecoverable error when calling MCP tool {self.mcp_name}.{tool_name} with args {safe_args}", TraceType.error)
                 return ToolResponse(recoverable=False, error_message=f"Irrecoverable error when calling MCP tool {self.mcp_name}.{tool_name}.")
         except (Exception, BaseExceptionGroup) as e:
-            stream_iter.trace(lambda e=e: f"Exception calling MCP tool {self.mcp_name}.{tool_name} with args {args}: {error_text(e)}", TraceType.error)
-            return ToolResponse(recoverable=False, error_message=f"Exception calling MCP tool {self.mcp_name}.{tool_name}: {SensitiveString.safe_text(error_text(e))}")
+            stream_iter.trace(lambda e=e: f"Exception calling MCP tool {self.mcp_name}.{tool_name} with args {safe_args}: {SensitiveString.safe_text(error_text(e), secrets)}", TraceType.error)
+            return ToolResponse(recoverable=False, error_message=f"Exception calling MCP tool {self.mcp_name}.{tool_name}: {SensitiveString.safe_text(error_text(e), secrets)}")
 
 

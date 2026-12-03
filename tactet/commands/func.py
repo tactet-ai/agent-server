@@ -9,6 +9,7 @@ from __future__ import annotations
 from pydantic import JsonValue
 
 from tactet.common.enums import AgentWords, TraceType
+from tactet.common.sensitivestring import SensitiveString
 from tactet.common.typechecker import ExpectedType
 from tactet.execution.agent_executor import AgentExecutor, CommandExec, AskException, CommandInvocation
 from tactet.execution.statenodes import FuncCommandNode
@@ -30,11 +31,11 @@ class FuncCommand(CommandExec):
     @staticmethod
     async def call_function(executor: AgentExecutor, inv: CommandInvocation, function_name: str,
                             fargs: dict[str, JsonValue] | None, replay_index: int) -> JsonValue:
-        executor.stream_iter.trace(lambda: f"Calling function {function_name!r} with args {fargs if fargs else {}}",
+        executor.stream_iter.trace(lambda: f"Calling function {function_name!r} with args {SensitiveString.safe_json(fargs or {}, executor.secrets.known())}",
                                    TraceType.input, inv.path)
         try:
             ret = await executor.exec_function(function_name, fargs, replay_index)
-            executor.stream_iter.trace(lambda: f"Function {function_name!r} returned {str(ret)[:500]}",
+            executor.stream_iter.trace(lambda: f"Function {function_name!r} returned {SensitiveString.safe_text(SensitiveString.safe_json(ret, executor.secrets.known()))[:500]}",
                                        TraceType.output, inv.path)
             return ret
         except AskException as e:

@@ -61,7 +61,7 @@ class SystemConfigPart(StrEnum):
     secrets = auto()
 
     auth = auto()
-    operators = auto()
+    compile = auto()
 
     validation = auto()
     allowlist = auto()

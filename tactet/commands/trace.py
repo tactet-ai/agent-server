@@ -10,6 +10,7 @@ from pydantic import JsonValue
 
 from tactet.execution.agent_executor import AgentExecutor, CommandExec, CommandInvocation
 from tactet.common.enums import TraceType
+from tactet.common.sensitivestring import SensitiveString
 
 
 class TraceCommand(CommandExec):
@@ -17,4 +18,4 @@ class TraceCommand(CommandExec):
         function, command, path = inv.frame, inv.command, inv.path
         if executor.stream_iter.should_trace:
             val = str(await executor.scalar_value(function, command, path))
-            executor.stream_iter.trace(lambda: str(val), TraceType.agent, inv.path)
+            executor.stream_iter.trace(lambda: SensitiveString.safe_text(val, executor.secrets.known()), TraceType.agent, inv.path)

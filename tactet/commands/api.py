@@ -134,11 +134,11 @@ class ApiCommand(CommandExec):
             else:
                 method = "GET"
 
-        executor.stream_iter.trace(lambda: f"Calling API with url = {SensitiveString.safe_url(url)}, "
+        executor.stream_iter.trace(lambda: f"Calling API with url = {SensitiveString.safe_url(url, executor.secrets.known())}, "
                                    f"method = {method}, "
-                                   f"headers={json.dumps(SensitiveString.safe_dict(headers), indent=2)}, "
-                                   f"queryParams={json.dumps(SensitiveString.safe_dict(params), indent=2)}, "
-                                   f"body={json.dumps(SensitiveString.safe_dict(body), indent=2)}"
+                                   f"headers={json.dumps(SensitiveString.safe_dict(headers, executor.secrets.known()), indent=2)}, "
+                                   f"queryParams={json.dumps(SensitiveString.safe_dict(params, executor.secrets.known()), indent=2)}, "
+                                   f"body={json.dumps(SensitiveString.safe_dict(body, executor.secrets.known()), indent=2)}"
                                    , TraceType.input, inv.path)
         await Hooks.guard("beforeApiCall", lambda: {"convid": executor.convid, "agentName": executor.agent_name,
                                             "userEmail": executor.user_email, "profile": profile_name,
@@ -148,18 +148,18 @@ class ApiCommand(CommandExec):
             async with m_timeout(timeout): # If timeout is not specified, this does not enforce a timeout
                 result = await executor.runtime.network.call_rest(pool_name, method, url, headers, params, body)
             if isinstance(result, dict):
-                executor.stream_iter.trace(lambda: f"API returned: {json.dumps(result, indent=2)}", TraceType.output, inv.path)
+                executor.stream_iter.trace(lambda: f"API returned: {json.dumps(SensitiveString.safe_json(result, executor.secrets.known()), indent=2)}", TraceType.output, inv.path)
             elif isinstance(result, str):
-                executor.stream_iter.trace(lambda: f"API returned a text message: {result}", TraceType.output, inv.path)
+                executor.stream_iter.trace(lambda: f"API returned a text message: {SensitiveString.safe_text(result, executor.secrets.known())}", TraceType.output, inv.path)
             else:
                 executor.stream_iter.trace(lambda: "API returned a binary object", TraceType.output, inv.path)
         except TimeoutError:
             executor.stream_iter.trace(lambda: "API call timed out", TraceType.error, inv.path)
-            raise ShowMessage(f"Call to API {SensitiveString.safe_url(url)!r} timed out", SERVICE_RETRY)
+            raise ShowMessage(f"Call to API {SensitiveString.safe_url(url, executor.secrets.known())!r} timed out", SERVICE_RETRY)
         except ErrorInAgent:
             raise  # a real agent error (e.g. unknown API method) must not be relabeled as a comms failure
         except Exception as e:
-            executor.stream_iter.trace(lambda e=e: f"Exception calling API: {error_message(e)}", TraceType.error, inv.path)
-            raise ShowMessage(f"Could not communicate with API {SensitiveString.safe_url(url)!r}: {error_message(e)}",
+            executor.stream_iter.trace(lambda e=e: f"Exception calling API: {SensitiveString.safe_text(error_message(e), executor.secrets.known())}", TraceType.error, inv.path)
+            raise ShowMessage(f"Could not communicate with API {SensitiveString.safe_url(url, executor.secrets.known())!r}: {error_message(e)}",
                               SERVICE_RETRY)
         return result

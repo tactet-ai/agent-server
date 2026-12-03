@@ -25,7 +25,7 @@ from tactet.execution.secretsmanager import SecretCache
 from tactet.llm.llmcontext import AllLlmContexts
 from tactet.models.configtypes import AuthMethod, SystemConfigPart, AgentConfigPart
 from tactet.models.schemaobjects import ServiceLevel
-from tactet.models.systemconfig import AgentValidationModel, ApiServerModel, DbConnectionModel, \
+from tactet.models.systemconfig import AgentValidationModel, CompileOptions, ApiServerModel, DbConnectionModel, \
     McpServerModel, AgentRuntime, \
     LlmModel, NamedBaseModel, AgentSecretsModel, EncryptionModel, \
     AgentConfigModelUnion, ApiConnectionPoolsModel, SysVar
@@ -42,6 +42,7 @@ class RuntimeState:
 
         self.config_update_at: int
         self.validation: AgentValidationModel
+        self.compile_options: CompileOptions
         self.secrets_model: AgentSecretsModel
         self.secret_cache: SecretCache = {}
         self.encryption_model: EncryptionModel
@@ -62,6 +63,7 @@ class RuntimeState:
         self.config_update_at = ar.updated
 
         self.validation = self._d2m(ar, SystemConfigPart.validation) if SystemConfigPart.validation in ar.updatedSystemConfigs else prev.validation
+        self.compile_options = self._d2m(ar, SystemConfigPart.compile) if SystemConfigPart.compile in ar.updatedSystemConfigs else prev.compile_options
         self.encryption_model = self._d2m(ar, SystemConfigPart.encryption) if SystemConfigPart.encryption in ar.updatedSystemConfigs else prev.encryption_model
         self.sysvar = self._d2m(ar, SystemConfigPart.sysvar) if SystemConfigPart.sysvar in ar.updatedSystemConfigs else prev.sysvar
         self.mcp_servers = self._l2d(ar, AgentConfigPart.mcp) if AgentConfigPart.mcp in ar.updatedAgentConfigs else prev.mcp_servers

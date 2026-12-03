@@ -238,7 +238,7 @@ class AuditEntryType(StrEnum):
     encryption = auto()
     secrets = auto()
     auth = auto()
-    operators = auto()
+    compile = auto()
     validation = auto()
     allowlist = auto()
     sysvar = auto()

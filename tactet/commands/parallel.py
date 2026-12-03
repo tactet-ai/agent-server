@@ -12,6 +12,7 @@ from pydantic import JsonValue
 
 from tactet.common.enums import TraceType
 from tactet.common.exceptions import ShowMessage
+from tactet.common.sensitivestring import SensitiveString
 from tactet.commands.func import FuncCommand
 from tactet.execution.agent_executor import AgentExecutor, CommandExec, CommandInvocation, AskException
 from tactet.execution.statenodes import ParallelCommandNode, FuncCommandNode, Node
@@ -68,7 +69,7 @@ class ParallelCommand(CommandExec):
                                                f"{', '.join(asked)}", TraceType.flow, inv.path)
             raise AskException(ParallelCommandNode(results=results, paused=paused_nodes, plainAsk=plain), blocks)
         ordered = {key: results[key] for key in keys}
-        executor.stream_iter.trace(lambda: f"Parallel functions returned {str(ordered)[:500]}",
+        executor.stream_iter.trace(lambda: f"Parallel functions returned {str(SensitiveString.safe_json(ordered, executor.secrets.known()))[:500]}",
                                    TraceType.output, inv.path)
         return ordered
 
