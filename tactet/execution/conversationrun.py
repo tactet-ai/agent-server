@@ -60,7 +60,8 @@ class ConversationRun:
                  agent_exec: AgentExec,
                  inputs: dict[str, Any],
                  conversation_state: ConversationState | None = None,
-                 is_validation_run: bool = False) -> None:
+                 is_validation_run: bool = False,
+                 transient: bool | None = None) -> None:
         self.request = request
         self.convid = convid
         self.user_email = user_email
@@ -68,6 +69,7 @@ class ConversationRun:
         self.run_ref = run_ref
         self.runtime = runtime
         self.is_validation_run = is_validation_run
+        self.transient = transient
         self.conversation_state = conversation_state if conversation_state else ConversationState()
 
         runs = self.conversation_state.runs
@@ -105,7 +107,8 @@ class ConversationRun:
     @classmethod
     async def create(cls, request: Request, item: ExecStartResponseModel, inputs: dict[str, JsonValue],
                      agent_exec: AgentExec, stream_iter: StreamIter, state: str | None = None,
-                     run_ref: RunRef | None = None, state_in_hook: bool = False) -> ConversationRun:
+                     run_ref: RunRef | None = None, state_in_hook: bool = False,
+                     transient: bool | None = None) -> ConversationRun:
         runtime = Runtime.current()
         stream_iter.trace(lambda: f"Executing agent: {agent_exec.agent_title} ({agent_exec.agent_name})", TraceType.flow)
         conversation_state = None
@@ -115,7 +118,7 @@ class ConversationRun:
         run = cls(request=request, convid=item.convid, user_email=item.userEmail,
                   stream_iter=stream_iter, run_ref=run_ref, runtime=runtime, agent_exec=agent_exec,
                   inputs=inputs, conversation_state=conversation_state,
-                  is_validation_run=item.isValidationRun)
+                  is_validation_run=item.isValidationRun, transient=transient)
         return run
 
     @property
@@ -308,6 +311,8 @@ class ConversationRun:
                          "remove": self.capped_memories(self.memories_remove, "deleted")},
             "stateInHook": self.state_in_hook
         }
+        if self.transient is not None:
+            d["transient"] = self.transient
         await RestCall.call_method(self.request, "agentExecuted", d)
 
     async def save_state(self):

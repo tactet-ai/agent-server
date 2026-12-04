@@ -27,7 +27,8 @@ class AgentOutput(BaseModel):
 
     @staticmethod
     def _add_str(parts: list[ContentPartApi], text: str):
-        parts.append(TextPartApi(text=text))
+        if text.strip():
+            parts.append(TextPartApi(text=text))
 
     @staticmethod
     def _add_image(parts: list[ContentPartApi], data: str, mt: str):
@@ -57,7 +58,10 @@ class AgentOutput(BaseModel):
                               f"Got: {json.dumps(d, default=str)}")
         if isinstance(part, ImagePartApi) and not part.mimeType:
             raise ShowMessage(f"An image part of the '{CommandName.output}' command must have a mimeType.")
-        parts.append(part)
+        if isinstance(part, TextPartApi):
+            AgentOutput._add_str(parts, part.text)
+        else:
+            parts.append(part)
 
     def _add_list(self, parts: list[ContentPartApi], values: list[JsonValue]):
         for d in values:

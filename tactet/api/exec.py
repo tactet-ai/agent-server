@@ -31,6 +31,10 @@ class ExecuteAgentModel(RequestModel):
     convid: ConvId | None = None
     inputs: dict[str, JsonValue] = Field(default_factory=dict)
     stream: bool = False
+    transient: bool | None = Field(default=None, title="Transient",
+                                   description="Set to true for a conversation that is kept out of the user's conversation history "
+                                               "and kept for a shorter time, or false for a normal one. When it is not sent, a new "
+                                               "conversation is normal and an existing one keeps its current setting.")
 
 class SearchModel(RequestModel):
     request: SearchText = Field(..., description="The user's request.")
@@ -134,7 +138,7 @@ async def _exec_agent_internal(item: ExecuteAgentModel, request: Request, iter1:
 
         agent_exec = await Runtime.get_agent(request, agent_name)
         run = await ConversationRun.create(request, srm, item.inputs, agent_exec, iter1, state, run_ref,
-                                           state_in_hook)
+                                           state_in_hook, item.transient)
         if run.paused_on_another_agent:
             raise UnknownConversation("This conversation is waiting for your answers to another agent. "
                                       "Continue it with that agent.")
