@@ -591,7 +591,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                                                         validate_response.agentPrompts, const)
                 if item.followup:
                     convid = validate_response.convid
-                    state = (await RestCall.get_state(request, convid)).text
+                    state = await RestCall.get_state(request, convid)
                     if not state:
                         stream_iter.trace(lambda: "Could not find the state.", TraceType.error)
                         vr.runtimeError = "Validation cannot be run on the follow-up request as the stored state could not be found."

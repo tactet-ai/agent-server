@@ -483,7 +483,7 @@ ImportPath = Annotated[str, Field(
 
 
 class HooksModel(BaseModel):
-    type: Literal[SystemConfigPart.hooks] = Field(default=SystemConfigPart.hooks, title="Config part", description="Python functions and classes this server calls at set points. They are loaded when the agent server starts, so a change takes effect only after a restart. A path that cannot be loaded is logged, and the agent server then refuses to run agents until it is fixed. Every function must be async and takes one dict argument holding what is relevant to the call, including isValidation. Only vault, encryptionKey and restore return a value. To refuse, a function raises an exception, and its message is shown as it is. The code must be installed on every agent server of this account.")
+    type: Literal[SystemConfigPart.hooks] = Field(default=SystemConfigPart.hooks, title="Config part", description="Python functions and classes this server calls at set points. They are loaded when the agent server starts, so a change takes effect only after a restart. A path that cannot be loaded is logged, and the agent server then refuses to run agents until it is fixed. Every function must be async and takes one dict argument holding what is relevant to the call, including isValidation. Only vault and encryptionKey return a value. To refuse, a function raises an exception, and its message is shown as it is. The code must be installed on every agent server of this account.")
     onStart: ImportPath | None = Field(default=None, title="On server start", description="Called once when the agent server starts. If it raises, the server does not start.")
     onEnd: ImportPath | None = Field(default=None, title="On server stop", description="Called when the agent server shuts down normally. It is not called if the process is killed. If it raises, the message is logged.")
     onAgentStart: ImportPath | None = Field(default=None, title="On agent start", description="Called before an agent runs, with isNewConversation and startFromAsk. If it raises, the agent stops.")
@@ -491,9 +491,6 @@ class HooksModel(BaseModel):
     onAgentError: ImportPath | None = Field(default=None, title="On agent error", description="Called after an agent fails, before the run is recorded. If it raises, its message is reported as the error.")
     onAgentPublish: ImportPath | None = Field(default=None, title="On agent publish", description="Called after an agent is published, with its name, version, definition, title, tag and the publisher's email. If it raises, the caller gets an error that says the agent was published.")
     onAgentDelete: ImportPath | None = Field(default=None, title="On agent delete", description="Called after an agent is deleted, with its name. If it raises, the caller gets an error that says the agent was deleted.")
-    save: ImportPath | None = Field(default=None, title="Save conversation state", description="Stores a conversation's state, given convid, state, userEmail and agentName. The state is not encrypted by this server, and ownership is not checked by the cloud service. Validation runs keep their state in the cloud service. Set together with restore and deleteConversation.")
-    restore: ImportPath | None = Field(default=None, title="Restore conversation state", description="Returns the state stored by save for a convid, or None when there is none. It also receives userEmail, so it can check who owns the conversation. Set together with save and deleteConversation.")
-    deleteConversation: ImportPath | None = Field(default=None, title="Delete conversation state", description="Deletes the state stored by save for a convid. Set together with save and restore. Expiring stored state is the customer's responsibility.")
     vault: ImportPath | None = Field(default=None, title="Secrets vault", description="Returns the value of a secret, given its name, for the vault secret source. Called before an agent runs, for each secret the agent reads.")
     encryptionKey: ImportPath | None = Field(default=None, title="Encryption key", description="Returns the encryption key as bytes, given keyName, for end-to-end encryption.")
     beforeLlmCall: ImportPath | None = Field(default=None, title="Before an LLM call", description="Called with each request before it is sent to a language model. It cannot change the request. If it raises, the agent stops.")
@@ -501,12 +498,6 @@ class HooksModel(BaseModel):
     beforeApiCall: ImportPath | None = Field(default=None, title="Before an API call", description="Called before an api command sends its request, with the method, URL, headers, query parameters, body and profile. If it raises, the request is not sent and the agent stops.")
     llmAdapters: list[ImportPath] = Field(default_factory=list, title="LLM adapters", description="LlmAdapter classes that add support for more language model vendors. Each must build with no arguments.")
     agentConfigValidators: dict[AgentConfigPart, ImportPath] = Field(default_factory=dict, title="Agent configuration validators", description="A function per agent configuration part that checks a profile before it is saved, given the profile. If it raises, the save is refused with its message.")
-
-    @model_validator(mode="after")
-    def state_hooks_together(self) -> Self:
-        if len({self.save is None, self.restore is None, self.deleteConversation is None}) > 1:
-            raise ValueError("Set save, restore and deleteConversation together, or none of them.")
-        return self
 
 
 SystemConfigModelUnion: TypeAlias = Annotated[

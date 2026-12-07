@@ -43,7 +43,7 @@ class Network(Closable):
                 write=pool_model.timeout.write,
                 pool=pool_model.timeout.pool
             )
-            pool = httpx.AsyncClient(follow_redirects=True,
+            pool = httpx.AsyncClient(http2=True, follow_redirects=True,
                                                limits=httpx.Limits(
                                                    max_connections=pool_model.maxConnections,
                                                    max_keepalive_connections=pool_model.maxKeepaliveConnections,

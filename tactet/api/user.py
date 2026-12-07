@@ -6,14 +6,13 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
-from tactet.common.exceptions import ShowMessage, error_message
+from tactet.common.exceptions import ShowMessage
 from tactet.common.mylogger import MyLogger
 from tactet.common.rest_call import RestCall
 from tactet.common.sensitivestring import SensitiveString
 from tactet.execution.conversationrun import ConversationRun
 from tactet.execution.agent_state import AgentOutput, ConversationState
 from tactet.execution.encryptor import Encryptor
-from tactet.execution.hooks import Hooks
 from tactet.execution.runtime import Runtime
 from tactet.models.apimodels import BaseResponseModel, ConvId, EmptyRequestModel, PagedRequestModel, RequestModel
 from tactet.models.schemaobjects import AgentExecResult, SearchHistoryModel, UiPrefModel, UserRole
@@ -105,13 +104,7 @@ async def getUserProfile(request: Request) -> UserProfileResponseModel:
                   )
 async def getConversation(item: ConversationRequestModel, request: Request) -> GetConversationResponseModel:
     stored = await RestCall.get_state(request, item.convid)
-    if stored.in_hook:
-        try:
-            state = await ConversationRun.restore_state(item.convid, stored.user_email)
-        except Exception as e:
-            raise ShowMessage(error_message(e))
-    else:
-        state = await Encryptor.decrypt(request, Runtime.current(), stored.text) if stored.text else None
+    state = await Encryptor.decrypt(request, Runtime.current(), stored) if stored else None
     if state:
         agent_state = ConversationState.model_validate_json(state)
         conversation = []
@@ -184,11 +177,6 @@ class DeleteConversationModel(RequestModel):
                   description="Deletes one of the user's own conversations, along with everything the agent saved in it. This cannot be undone.")
 async def deleteConversation(item: DeleteConversationModel, request: Request) -> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
-    if ret.get("stateInHook"):
-        try:
-            await Hooks.call("deleteConversation", lambda: {"convid": item.convid, "isValidation": False})
-        except Exception as e:
-            raise ShowMessage(f"The conversation was deleted, but the deleteConversation hook failed: {error_message(e)}")
     return BaseResponseModel.model_validate(ret)
 
 

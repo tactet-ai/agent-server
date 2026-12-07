@@ -6,9 +6,8 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import traceback
-from typing import Any, NamedTuple
+from typing import Any
 
 import httpx
 from fastapi import Request
@@ -28,12 +27,6 @@ class CloudErrorResponseModel(BaseModel):
 _REPORT_MESSAGE_MAX = 2000
 
 
-class StoredState(NamedTuple):
-    text: str
-    in_hook: bool = False
-    user_email: str = ""
-
-
 class RestCall:
     ERROR_TIMEOUT = 5.0
 
@@ -45,6 +38,7 @@ class RestCall:
             await cls.client.aclose()
         pool = Config.init_model.agentServer.cloudPool
         cls.client = httpx.AsyncClient(
+            http2=True,
             follow_redirects=True,
             limits=httpx.Limits(max_connections=pool.maxConnections,
                                 max_keepalive_connections=pool.maxKeepaliveConnections,
@@ -82,8 +76,8 @@ class RestCall:
         return await cls.call_method(request, method, params)
 
     @classmethod
-    async def call_method(cls, request: Request | None, method: str, params: dict[str, Any] | None = None, is_json: bool = True,
-                          client: AsyncClient | None = None, timeout: float | None = None) -> dict[str, Any] | str:
+    async def call_method(cls, request: Request | None, method: str, params: dict[str, Any] | None = None,
+                          client: AsyncClient | None = None, timeout: float | None = None) -> dict[str, Any]:
         if params is None:
             params = {}
         headers = {
@@ -103,48 +97,24 @@ class RestCall:
                 response = await client.post(cls.url(method), json=params, headers=headers)
             else:
                 response = await client.post(cls.url(method), json=params, headers=headers, timeout=timeout)
-            d = response.json() if is_json else response.text
+            d = response.json()
         except Exception as e:
             raise ErrorFromCloudException(500, "Tactet cloud is currently down. Please try again in a few minutes.") from e
 
         if response.status_code != 200:
-            if is_json:
-                cer = CloudErrorResponseModel.model_validate(d)
-                raise ErrorFromCloudException(response.status_code, cer.errorMessage, cer.errorData)
-            else:
-                return ""
-        return d
-
-    @classmethod
-    async def save_state(cls, request: Request, name: str, content: str) -> dict[str, Any]:
-        body_bytes = content.encode("utf-8")
-        files: dict[str, tuple[str, bytes, str]] = { "file": (name, body_bytes, "text/plain; charset=utf-8") }
-        headers = {
-            "Accept": "application/json",
-            "x-api-key": Config.license
-        }
-        if request:
-            token = RequestHelper.token(request)
-            if token:
-                headers["Authorization"] = f"Bearer {token}"
-        try:
-            client = await cls.get_client()
-            response = await client.post(cls.url("saveState"), files=files, headers=headers)
-            d = response.json()
-        except Exception as e:
-            raise ErrorFromCloudException(500, "Tactet is currently down. Please try again later.") from e
-        if response.status_code != 200:
-            cer = CloudErrorResponseModel(**d)
+            cer = CloudErrorResponseModel.model_validate(d)
             raise ErrorFromCloudException(response.status_code, cer.errorMessage, cer.errorData)
         return d
 
     @classmethod
-    async def get_state(cls, request: Request, convid: str) -> StoredState:
-        text = await cls.call_method(request, "getState", {"convid": convid}, False)
-        if text.startswith("{"):
-            d = json.loads(text)
-            return StoredState("", bool(d.get("stateInHook")), d.get("userEmail") or "")
-        return StoredState(text)
+    async def get_state(cls, request: Request, convid: str) -> str:
+        try:
+            d = await cls.call_method(request, "getState", {"convid": convid})
+        except ErrorFromCloudException as e:
+            if e.status_code == 404:
+                return ""
+            raise
+        return d.get("state") or ""
 
     _reported: set[str] = set()
     _report_tasks: set[asyncio.Task] = set()

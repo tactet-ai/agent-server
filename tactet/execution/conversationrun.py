@@ -107,13 +107,13 @@ class ConversationRun:
     @classmethod
     async def create(cls, request: Request, item: ExecStartResponseModel, inputs: dict[str, JsonValue],
                      agent_exec: AgentExec, stream_iter: StreamIter, state: str | None = None,
-                     run_ref: RunRef | None = None, state_in_hook: bool = False,
+                     run_ref: RunRef | None = None,
                      transient: bool | None = None) -> ConversationRun:
         runtime = Runtime.current()
         stream_iter.trace(lambda: f"Executing agent: {agent_exec.agent_title} ({agent_exec.agent_name})", TraceType.flow)
         conversation_state = None
         if state:
-            plain = state if state_in_hook else await Encryptor.decrypt(request, runtime, state)
+            plain = await Encryptor.decrypt(request, runtime, state)
             conversation_state = ConversationState.model_validate_json(plain)
         run = cls(request=request, convid=item.convid, user_email=item.userEmail,
                   stream_iter=stream_iter, run_ref=run_ref, runtime=runtime, agent_exec=agent_exec,
@@ -129,16 +129,6 @@ class ConversationRun:
     @property
     def paused_on_another_agent(self) -> str:
         return self.paused_agent_name if self.paused_agent_name and self.paused_agent_name != self.agent_name else ""
-
-    @staticmethod
-    async def restore_state(convid: str, user_email: str) -> str | None:
-        if not Hooks.has("restore"):
-            raise ShowMessage("This conversation was saved by the save hook, but the restore hook is not set up.")
-        return await Hooks.call("restore", lambda: {"convid": convid, "userEmail": user_email, "isValidation": False})
-
-    @property
-    def state_in_hook(self) -> bool:
-        return Hooks.has("save") and not self.is_validation_run
 
     def hook_args(self, **more: Any) -> dict[str, Any]:
         return {"convid": self.convid, "agentName": self.agent_name, "agentVersion": self.agent_version,
@@ -213,23 +203,15 @@ class ConversationRun:
     async def record(self, er: ExecResponse) -> ExecResponse:
         from tactet.execution.agent_executor import ExecResponse
 
-        if not self.is_validation_run:
-            try:
-                await self.agent_executed(er)
-            except Exception as e:
-                MyLogger.error(f"Could not report the execution of agent {self.agent_name!r} in conversation "
-                               f"{self.convid}: {error_message(e)}")
-        if er.result_code in (AgentExecResult.success, AgentExecResult.ask):
-            try:
-                await self.save_state()
-            except Exception as e:
-                MyLogger.error(f"Could not save the state of agent {self.agent_name!r} in conversation "
-                               f"{self.convid}: {error_message(e)}")
-                if er.result_code == AgentExecResult.ask:
-                    return ExecResponse(result_code=AgentExecResult.errorInAgent, output=self.output,
-                                        error_message=f"The conversation could not be saved, so the agent's "
-                                                      f"questions cannot be answered: {error_message(e)}",
-                                        user_message="This conversation could not be saved. Please try again.")
+        try:
+            await self.agent_executed(er)
+        except Exception as e:
+            MyLogger.error(f"Could not record the execution of agent {self.agent_name!r} in conversation "
+                           f"{self.convid}: {error_message(e)}")
+            if er.result_code in (AgentExecResult.success, AgentExecResult.ask):
+                return ExecResponse(result_code=AgentExecResult.callFailed, output=self.output,
+                                    error_message=f"The conversation could not be saved: {error_message(e)}",
+                                    user_message="This conversation could not be saved. Please try again.")
         return er
 
     def add_llm_result(self, profile: str, model: str, res: LlmResponseModel, start_time: int):
@@ -308,23 +290,13 @@ class ConversationRun:
             "llmCost": self.llmCost,
             "llmDuration": self.llmDuration,
             "memories": {"add": await self.encrypted_memories(self.capped_memories(self.memories_add, "stored")),
-                         "remove": self.capped_memories(self.memories_remove, "deleted")},
-            "stateInHook": self.state_in_hook
+                         "remove": self.capped_memories(self.memories_remove, "deleted")}
         }
         if self.transient is not None:
             d["transient"] = self.transient
+        if self.state_text is not None and res.result_code in (AgentExecResult.success, AgentExecResult.ask):
+            d["state"] = await Encryptor.encrypt(self.request, self.runtime, self.state_text)
         await RestCall.call_method(self.request, "agentExecuted", d)
-
-    async def save_state(self):
-        state = self.state_text
-        if state is None:
-            return
-        if self.state_in_hook:
-            await Hooks.call("save", lambda: {"convid": self.convid, "state": state, "userEmail": self.user_email,
-                                      "agentName": self.agent_name, "isValidation": self.is_validation_run})
-            return
-        state_en = await Encryptor.encrypt(self.request, self.runtime, state)
-        await RestCall.save_state(self.request, self.convid, state_en)
 
     def response(self, er: ExecResponse) -> ExecAgentResponseModel:
         title = f"{self.agent_exec.agent_title} ({self.agent_name})"

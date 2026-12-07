@@ -93,12 +93,6 @@ class HooksNotLoaded(Exception):
     pass
 
 
-class HookFailed(Exception):
-    def __init__(self, message: str) -> None:
-        super().__init__(message)
-        self.message = message
-
-
 class UnknownConversation(Exception):
     def __init__(self, message: str) -> None:
         super().__init__(message)
@@ -113,12 +107,11 @@ async def _exec_agent_internal(item: ExecuteAgentModel, request: Request, iter1:
     try:
         if Hooks.errors:
             raise HooksNotLoaded()
-        state_in_hook = False
         if convid:
-            (state, state_in_hook, _), start_agent_response = await asyncio.gather(
+            state, start_agent_response = await asyncio.gather(
                 RestCall.get_state(request, convid),
                         RestCall.passthrough_method(request, "startAgentExec",{ "isNewConv": False}))
-            if not state and not state_in_hook:
+            if not state:
                 raise UnknownConversation("This conversation has expired. Please start a new one.")
         else:
             state = None
@@ -128,17 +121,10 @@ async def _exec_agent_internal(item: ExecuteAgentModel, request: Request, iter1:
         if not srm.convid:
             srm.convid = convid
         runtime = await Runtime.start_agent_exec(request, srm.configUpdatedAt, srm.convid)
-        if state_in_hook:
-            try:
-                state = await ConversationRun.restore_state(convid, srm.userEmail)
-            except Exception as e:
-                raise HookFailed(error_message(e)) from e
-            if not state:
-                raise UnknownConversation("This conversation has expired. Please start a new one.")
 
         agent_exec = await Runtime.get_agent(request, agent_name)
         run = await ConversationRun.create(request, srm, item.inputs, agent_exec, iter1, state, run_ref,
-                                           state_in_hook, item.transient)
+                                           item.transient)
         if run.paused_on_another_agent:
             raise UnknownConversation("This conversation is waiting for your answers to another agent. "
                                       "Continue it with that agent.")
@@ -153,11 +139,6 @@ async def _exec_agent_internal(item: ExecuteAgentModel, request: Request, iter1:
     except HooksNotLoaded:
         ret = ExecAgentResponseModel(success=False, resultCode=AgentExecResult.unexpected,
                                      error=ErrorResponseModel(message=HOOKS_NOT_LOADED))
-        iter1.done_agent(ret)
-        return ret
-    except HookFailed as e:
-        ret = ExecAgentResponseModel(success=False, resultCode=AgentExecResult.errorInAgent,
-                                     error=ErrorResponseModel(message=e.message))
         iter1.done_agent(ret)
         return ret
     except ErrorInAgent as e:
