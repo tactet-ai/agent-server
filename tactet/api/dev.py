@@ -312,14 +312,6 @@ async def getAgentList(item: GetAgentListModel, request: Request) -> GetAllAgent
 @dev_router.post("/getAgent", response_model=AgentResponseModel, summary="Get an agent", description="Gets an agent's definition and its descriptor.")
 async def getAgent(item: AgentNameModel, request: Request) -> AgentResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
-    descriptor = ret.get("descriptor")
-    if isinstance(descriptor, str) and descriptor:
-        try:
-            ret["descriptor"] = DescriptorModel.model_validate_json(await Encryptor.decrypt_str(request, descriptor))
-        except Exception:
-            ret["descriptor"] = DescriptorModel(description="Decryption error")
-    elif isinstance(descriptor, str):
-        ret["descriptor"] = DescriptorModel()
     await _decrypt_const(request, ret)
     return AgentResponseModel.model_validate(ret)
 
@@ -407,8 +399,7 @@ class PublishDescriptorResponseModel(BaseResponseModel):
 @dev_router.post("/publishDescriptor", response_model=PublishDescriptorResponseModel, summary="Publish an agent descriptor",
                  description="Publish an agent descriptor and index it for search. The call returns when indexing is done, usually in about 15 seconds. Do not retry a slow call: a retry starts a second indexing of the same agent.")
 async def publishDescriptor(item: PublishDescriptorModel, request: Request) -> PublishDescriptorResponseModel:
-    encrypted = await Encryptor.encrypt_str(request, item.descriptor.model_dump_json())
-    ret = await RestCall.passthrough(request, {**item.model_dump(), "encrypted": encrypted})
+    ret = await RestCall.passthrough(request, item.model_dump())
     return PublishDescriptorResponseModel.model_validate(ret)
 
 
