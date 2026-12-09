@@ -21,7 +21,7 @@ from tactet.models.apimodels import BaseResponseModel, ErrorResponseModel, ExecA
     RequestModel, SearchText, ConvId, cloud_search_request
 from tactet.common.exceptions import error_message
 from tactet.common.mylogger import MyLogger
-from tactet.models.configtypes import AgentName, TagFilter
+from tactet.models.configtypes import AgentName, TagFilter, MAX_SEARCH_RESULTS, RerankModel, SearchResultCount
 
 exec_router = APIRouter(prefix="/api/exec", tags=["exec"])
 
@@ -40,6 +40,12 @@ class SearchModel(RequestModel):
     request: SearchText = Field(..., description="The user's request.")
     tag: TagFilter | None = Field(default=None, title="Filter tag",
                                   description="Filter searches by this tag. Set it to an empty string to search every tag.")
+    rerank: bool = Field(default=False, title="Rerank",
+                         description="Set to true to rerank the matching agents by comparing the request with their descriptions. "
+                                     "If reranking takes too long or fails, the results come back in search order.")
+    rerankModel: RerankModel = Field(default=RerankModel.jev, title="Rerank model", description="The model that reranks the results.")
+    maxResults: SearchResultCount = Field(default=MAX_SEARCH_RESULTS, title="Maximum results",
+                                          description="The most agents to return, from 1 to 3.")
 
 class SearchResponseModel(BaseResponseModel): # Sent straight to the UI
     searchResults: list[AgentTitleModel] = Field(default_factory=list,
@@ -49,7 +55,9 @@ class SearchResponseModel(BaseResponseModel): # Sent straight to the UI
                   description="Finds the agents that best match the request.")
 async def search(item: SearchModel, request: Request) -> SearchResponseModel:
     ret = await RestCall.passthrough_method(request, "search", {"request": cloud_search_request(item.request),
-                                                                "tag": item.tag if item.tag is not None else ""})
+                                                                "tag": item.tag if item.tag is not None else "",
+                                                                "rerank": item.rerank, "rerankModel": item.rerankModel,
+                                                                "maxResults": item.maxResults})
     return SearchResponseModel(success=ret.get("success", True),
                                searchResults=ret.get("searchResults") or [])
 

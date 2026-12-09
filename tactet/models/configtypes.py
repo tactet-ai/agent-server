@@ -129,6 +129,14 @@ AgentTag = Annotated[str, Field(min_length=1, max_length=16, pattern=rf"^{_tagBo
 
 SearchRequest = Annotated[str, Field(min_length=8, max_length=1000)]
 
+MAX_SEARCH_RESULTS = 3
+SearchResultCount = Annotated[int, Field(ge=1, le=MAX_SEARCH_RESULTS)]
+
+
+class RerankModel(StrEnum):
+    jev = auto()
+
+
 TagFilter = Annotated[str, Field(max_length=16, pattern=rf"^(?:|{_tagBody})$")]
 
 
