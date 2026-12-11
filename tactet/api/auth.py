@@ -40,7 +40,7 @@ class LoginModel(RequestModel):
 
 
 class LoginResponseModel(BaseResponseModel):
-    mustChangePassword: bool = Field(False, description="Specifies whether the user must change their password. This would be true when the user logs in for the first time or when the user forgets their password.")
+    mustChangePassword: bool = Field(False, description="Specifies whether the user must change their password. True when the password is older than the period set in mustChangePasswordEveryDays.")
     cookie: dict[str, JsonValue] = Field(default_factory=dict, description="Cookie authentication information")
 
 
@@ -113,8 +113,8 @@ async def ssoFinish(item: SsoFinishModel, request: Request, response: Response) 
 
 @auth_router.post("/emailCode", response_model=BaseResponseModel,
                   summary="Email a code to reset a password",
-                  description="Call to reset one's password. The system sends an email with a code that can be "
-                              "used to create a new password.",
+                  description="Emails a code for creating a password: a first one for a new user, or a new one for a user who forgot theirs. "
+                              "It answers success whether or not the address is known.",
                   openapi_extra={"security": []})
 async def emailCode(item: EmailCodeModel, request: Request) -> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
@@ -123,8 +123,8 @@ async def emailCode(item: EmailCodeModel, request: Request) -> BaseResponseModel
 
 @auth_router.post("/createPasswordWithEmailCode", response_model=BaseResponseModel,
                   summary="Create a password with an email code",
-                  description="When the user receives a code in the email to reset the password, they enter it "
-                              "on the UI. The UI then prompts them to create a new password.",
+                  description="Sets a password using the emailed code. It signs the user out of every session "
+                              "and revokes all their integration tokens.",
                   openapi_extra={"security": []})
 async def createPasswordWithEmailCode(item: CreatePasswordWithEmailCodeModel, request: Request) -> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
@@ -198,7 +198,7 @@ class StartConnectResponseModel(BaseResponseModel):
     connectUrl: str = Field(default="", title="Connect URL", description="The address of the page the user opens to approve this request. It is the configured connect page, which may be hosted anywhere, with this request's identifier added.")
     userCode: str = Field(default="", title="User code", description="Short code to show the user alongside the link, so they can check it matches the one on the approval page before approving.")
     expiresIn: int = Field(default=0, title="Expires in", description="Seconds until this request stops being usable.")
-    pollIntervalSeconds: int = Field(default=0, title="Poll interval", description="How often getConnectToken may be called. Polling faster is refused.")
+    pollIntervalSeconds: int = Field(default=0, title="Poll interval", description="Seconds to wait between getConnectToken calls. A call made sooner is answered pending.")
 
 
 class ConnectIdModel(RequestModel):
@@ -217,7 +217,7 @@ class GetConnectTokenModel(RequestModel):
 
 
 class GetConnectTokenResponseModel(BaseResponseModel):
-    status: str = Field(default="", title="Status", description="One of pending, approved, denied or expired.")
+    status: str = Field(default="", title="Status", description="One of pending, approved, denied or expired. Expired also covers an unknown request, a wrong secret, and a request whose token was already collected.")
     token: str | None = Field(default=None, title="Token", description="The token to use as a Bearer credential. Set only when the status is approved, and returned only once.")
     tokenType: str = Field(default="", title="Token type", description="Type of token. Typically its value is 'Bearer'.")
     expiresIn: int = Field(default=0, title="Expires in", description="Seconds until the token expires, or 0 when it does not expire.")

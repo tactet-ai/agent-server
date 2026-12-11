@@ -63,8 +63,9 @@ class LlmCommand(CommandExec):
                 if not model:
                     raise ShowMessage(f"Unknown MCP server {mcp_name}")
                 await executor.secrets.prefetch(model.secretsUsed)
+                url = await executor.eval_expr(task, f"{path}.mcp.{mcp_name}.url", model.url, ExpectedType.strt)
                 headers = await executor.eval_expr(task, f"{path}.mcp.{mcp_name}.headers", model.headers, ExpectedType.dictstrt)
-                mcp = await Mcp.create(model, headers, executor.stream_iter)
+                mcp = await Mcp.create(model, headers, executor.stream_iter, url)
                 executor.mcps[mcp_name] = mcp
             return mcp
 
@@ -153,14 +154,9 @@ class LlmCommand(CommandExec):
 
     @staticmethod
     def get_context(executor: AgentExecutor, llm_name: str):
-        if llm_name:
-            context = executor.runtime.llm_connections.contexts.get(llm_name)
-            if not context:
-                raise ShowMessage(f"Could not find LLM profile {llm_name}")
-        else:
-            context = executor.runtime.llm_connections.contexts.get(AgentWords.default)
-            if not context:
-                raise ShowMessage(f"If an LLM profile is not specified, an LLM profile called {AgentWords.default.value!r} is required.")
+        context = executor.runtime.llm_connections.contexts.get(llm_name)
+        if not context:
+            raise ShowMessage(f"Could not find LLM profile {llm_name}")
         return context
 
     async def exec_command(self, inv: CommandInvocation, executor: AgentExecutor) -> Any:
@@ -313,7 +309,7 @@ class LlmCommand(CommandExec):
                             executor.add_output_part(LlmResponse(llmres))
                         return LlmResponse(llmres).get_text()
 
-                raise ShowMessage(f"Max number of tool calls ({max_tool_call_loops}) exceeded.")
+                raise ShowMessage(f"The LLM was still calling tools after {max_tool_call_loops} rounds, the limit set by maxToolCallLoops.")
             finally:
                 if not got_asst_response:
                     while nof_prompt_elements and isinstance(prompt.elements[nof_prompt_elements - 1], UserEntry):

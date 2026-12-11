@@ -22,9 +22,9 @@ class JsonValidator:
 
     PATTERN_RULES = {
         r"^[A-Za-z][A-Za-z0-9_]*[A-Za-z0-9]$":
-            "must start with a letter, end with a letter or a number, and contain only letters, numbers and underscores",
+            "must be at least 2 characters long, start with a letter, end with a letter or a number, and contain only letters, numbers and underscores",
         r"^[A-Za-z][A-Za-z0-9]{1,15}$":
-            "must start with a letter and contain only letters and numbers",
+            "must be 2 to 16 characters long, start with a letter and contain only letters and numbers",
         r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?$":
             "may contain only letters, numbers and the characters _, - and ., and must start "
             "and end with a letter or a number",
@@ -40,10 +40,13 @@ class JsonValidator:
             "end with an underscore. Leave it empty to match every tag",
         r"^[0-9A-Za-z]{22}$":
             "must be a 22 character identifier of letters and numbers",
+        r"^(?:\s*(?:[^{\s][\s\S]*)?|[\s\S]*[^\s}]\s*)$":
+            "must be plain text, not an expression wrapped in braces",
+        r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$":
+            "must be a dotted Python import path, such as mycompany.hooks.on_agent_end",
         r"^\{[\x09\x0A\x0D\x20-\x7E]+\}$":
             "must be an expression wrapped in braces, for example { sys.request }",
     }
-
     # End users see these fields; the raw name is the wrong thing to show them. Everything not
     # listed keeps its field name, which is what a developer editing a request needs.
     FIELD_LABELS = {
@@ -52,7 +55,6 @@ class JsonValidator:
         "password": "Your password",
         "userName": "Your name",
     }
-
     # What a value's own type error looks like. When a union member's type does not fit the
     # input, its error says only that - noise beside the error of the member that did fit.
     TYPE_ERRORS = {"string_type": "text", "list_type": "a list", "dict_type": "an object",

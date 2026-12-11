@@ -30,15 +30,16 @@ def error_text(e: BaseException) -> str:
 
 class Mcp:
 
-    def __init__(self, mcp_server: McpServerModel, headers: dict[str, JsonValue]) -> None:
+    def __init__(self, mcp_server: McpServerModel, headers: dict[str, JsonValue], url: str | None = None) -> None:
         super().__init__()
         self.mcp_server = mcp_server
         self.mcp_name = mcp_server.name
-        self.client = McpClient(url=mcp_server.url, headers=headers)
+        self.url = mcp_server.url if url is None else url
+        self.client = McpClient(url=self.url, headers=headers)
         self.mcp_tools: dict[str, McpToolModel] = {}  # mcp_server.tool_name -> tool
 
     async def _init(self, stream_iter: StreamIter):
-        stream_iter.trace(lambda: f"Creating connection to MCP server {self.mcp_name}: {self.mcp_server.url}", TraceType.tool)
+        stream_iter.trace(lambda: f"Creating connection to MCP server {self.mcp_name}: {self.url}", TraceType.tool)
         try:
             await self.client.create()
         except asyncio.CancelledError:
@@ -73,8 +74,9 @@ class Mcp:
             raise ShowMessage(f"MCP server {self.mcp_name} returned an empty tool list", SERVICE_RETRY)
 
     @staticmethod
-    async def create(mcp_server: McpServerModel, headers: dict[str, JsonValue], stream_iter: StreamIter) -> Mcp:
-        registry = Mcp(mcp_server, headers)
+    async def create(mcp_server: McpServerModel, headers: dict[str, JsonValue], stream_iter: StreamIter,
+                     url: str | None = None) -> Mcp:
+        registry = Mcp(mcp_server, headers, url)
         await registry._init(stream_iter)
         return registry
 
@@ -112,7 +114,7 @@ class Mcp:
                 out.append(AMcpToolResult(contentType="audio", content="This embedded resource has been omitted", mimeType=b.mimeType).model_dump())
             elif t == "resource_link":
                 if b.uri:
-                    out.append(AMcpToolResult(contentType="URI", content=f"Resource available at {b.uri}. {b.description}. The resource content has been omitted.").model_dump())
+                    out.append(AMcpToolResult(contentType="URI", content=f"Resource available at {b.uri}. {b.description or 'No description available'}. The resource content has been omitted.").model_dump())
             elif t == "resource":
                 out.append(AMcpToolResult(contentType="resource", content="This embedded resource has been omitted").model_dump())
         return McpToolResult(content=out).model_dump()

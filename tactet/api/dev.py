@@ -37,7 +37,7 @@ dev_router = APIRouter(prefix="/api/dev", tags=["dev"])
 
 def _check_definition_length(definition: AgentType | None) -> None:
     if definition and len(definition) > Runtime.current().compile_options.agentMaxLength:
-        raise ShowMessage(f"Agent definition has to be less than {Runtime.current().compile_options.agentMaxLength} characters, including comments.")
+        raise ShowMessage(f"Agent definition can be at most {Runtime.current().compile_options.agentMaxLength} characters, including comments.")
 
 
 _MAX_ENCRYPTED_CONST = 50_000
@@ -99,10 +99,10 @@ class AgentItemModel(BaseModel):
     agentName: str = Field(..., title="Name", description="Name of the agent.")
     agentTitle: str = Field(..., title="Title", description="Title of the agent.")
     agentTag: str = Field(..., title="Agent tag", description="Agent tag used to filter searches.")
-    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups allowed to find and run this agent. ['*'] means it is open to everyone.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups whose end users can find and run this agent. ['*'] means it is open to everyone. Developers and above are not limited by groups.")
     agentVersion: int = Field(..., title="Last updated at", description="Last time the agent definition was updated in epoch milliseconds.", json_schema_extra={"format": "int64"})
-    lastUpdatedByEmail: str = Field(..., title="Email", description="Email of the user who last updated the agent definition.")
-    lastUpdatedByName: str = Field(..., title="Last updated by", description="Name of the user who last updated the agent definition.")
+    lastUpdatedByEmail: str = Field(..., title="Email", description="Email of the user who last published the agent.")
+    lastUpdatedByName: str = Field(..., title="Last updated by", description="Name of the user who last published the agent.")
     isIndexed: bool = Field(False, title="Is Indexed", description="Whether the agent has been indexed in the search engine.")
 
 
@@ -115,15 +115,15 @@ class AgentResponseModel(BaseResponseModel):
     agentName: str = Field(..., description="Name of the agent")
     agentTitle: str = Field(..., description="Title of the agent.")
     agentTag: str = Field(..., title="Agent tag", description="Agent tag used to filter searches.")
-    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups allowed to find and run this agent. ['*'] means it is open to everyone.")
-    agentDefinition: AgentType = Field(..., description="Agent definition in JSON.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups whose end users can find and run this agent. ['*'] means it is open to everyone. Developers and above are not limited by groups.")
+    agentDefinition: AgentType = Field(..., description="The agent definition as written, including comments.")
     agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, title="Prompts", description="The agent's prompts, by name. They are not versioned: a past version is returned without them.")
-    hasPastVersions: bool = Field(..., description="Whether this agent has past versions in the last three months.")
-    lastUpdatedByName: str = Field(..., description="Name of the user who last updated the agent definition.")
-    lastUpdatedByEmail: str = Field(..., description="Email of the user who last updated the agent definition.")
+    hasPastVersions: bool = Field(..., description="Whether this agent has past versions that are still kept. How long a past version is kept depends on the account's plan.")
+    lastUpdatedByName: str = Field(..., description="Name of the user who last published the agent.")
+    lastUpdatedByEmail: str = Field(..., description="Email of the user who last published the agent.")
     agentVersion: int = Field(..., description="Agent version in epoch milliseconds.", json_schema_extra={"format": "int64"})
     isIndexed: bool = Field(False, title="Is Indexed", description="Whether the agent has been indexed in the search engine.")
-    isLocked: bool = Field(False, title="Is Locked", description="Whether the agent is locked, which means an indexing job is running against it.")
+    isLocked: bool = Field(False, title="Is Locked", description="Whether the agent is locked because a change to it is in progress: indexing, a publish, a delete, or an update to its title, tag, groups or run limits.")
     memoryLabels: list[str] = Field(default_factory=list, title="Memory labels",
                                     description="The labels this agent stores memories under. Deleting the agent deletes every user's memories under these labels.")
     descriptor: DescriptorModel = Field(default_factory=DescriptorModel, title="Descriptor", description="What the agent does, which is what a search matches a user's request against. Empty when the agent has no descriptor.")
@@ -131,7 +131,7 @@ class AgentResponseModel(BaseResponseModel):
     maxCost: float | None = Field(default=None, title="Max LLM cost per run (US dollars)", description="US dollars of LLM spend a run of this agent may reach before it is stopped.")
     const: str = Field(default="", title="Const", description="The agent's const as a plaintext JSON object string, decrypted for the editor. Empty when unset. Exposed to the agent as the read-only 'const' namespace.")
     constError: str = Field(default="", exclude_if=lambda value: not value, title="Const error", description="Set when the stored const could not be decrypted, with the reason. const is then empty, and saving a const replaces the stored one.")
-    lastChanged: int | None = Field(default=None, title="Last changed", description="When anything an agent server uses about this agent last changed - its definition, title, tag or run limits - in epoch milliseconds.", json_schema_extra={"format": "int64"})
+    lastChanged: int | None = Field(default=None, title="Last changed", description="When anything an agent server uses about this agent last changed - its definition, title, groups, run limits, prompts or const - in epoch milliseconds. A tag change does not move it.", json_schema_extra={"format": "int64"})
     descriptorVersion: int = Field(default=0, title="Descriptor version", description="Version of the descriptor, in epoch milliseconds. Send it back with publishDescriptor. It is 0 when the agent has no descriptor.", json_schema_extra={"format": "int64"})
     lastDescriptorUpdatedByName: str | None = Field(default=None, title="Descriptor last updated by", description="Name of the user who last updated the descriptor.")
     lastDescriptorUpdatedByEmail: str | None = Field(default=None, title="Descriptor last updated by email", description="Email of the user who last updated the descriptor.")
@@ -144,7 +144,7 @@ class PastVersionModel(BaseModel):
 
 
 class PastVersionsResponseModel(BaseResponseModel):
-    pastVersions: list[PastVersionModel] = Field(..., description="List of past versions of a versioned object in the last three months.")
+    pastVersions: list[PastVersionModel] = Field(..., description="The past versions that are still kept. How long a past version is kept depends on the account's plan.")
 
 
 # ----- drafts -----
@@ -164,7 +164,7 @@ class CreateDraftFromAgentResponseModel(BaseResponseModel):
     draftid: str = Field(default="", description="Identifier of the draft, which for a draft of an existing agent is the agent name.")
 
 
-@dev_router.post("/createDraftFromAgent", response_model=CreateDraftFromAgentResponseModel, summary="Create a draft for an existing agent", description="Creates a draft to make changes to an existing agent, and returns its draftid (the agent name). Succeeds whether the draft was created or already existed.")
+@dev_router.post("/createDraftFromAgent", response_model=CreateDraftFromAgentResponseModel, summary="Create a draft for an existing agent", description="Creates a draft to make changes to an existing agent, and returns its draftid (the agent name). Succeeds whether the draft was created or already existed. A developer is refused when the agent reads a secret directly; that needs the development lead role or above.")
 async def createDraftFromAgent(item: AgentNameModel, request: Request) -> CreateDraftFromAgentResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return CreateDraftFromAgentResponseModel.model_validate(ret)
@@ -250,16 +250,17 @@ async def getDraft(item: DraftidModel, request: Request) -> DraftResponseModel:
 
 
 class PublishDraftModel(DraftidModel):
-    overwrite: bool = Field(default=False, description="Replace the agent's title, run limits and prompts with the draft's even if they were changed on the agent after the draft was made from it.")
+    overwrite: bool = Field(default=False, description="Replace the agent's title, groups, run limits, prompts and const with the draft's even if they were changed on the agent after the draft was made from it.")
 
 
 class PublishDraftResponseModel(BaseResponseModel):
     isIndexed: bool = Field(default=False, description="Whether the published agent is currently in the search index.")
-    didMetaChange: bool = Field(default=False, description="True when the publish was refused because the agent's title, run limits or prompts were changed after the draft was made from it. Publish again with overwrite to replace them with the draft's.")
-    metaFieldsChanged: list[str] = Field(default_factory=list, description="With didMetaChange, the fields that differ between the draft and the agent: agentTitle, maxTime, maxCost, groups, and agentPrompts.<name> for each prompt.")
+    didMetaChange: bool = Field(default=False, description="True when the publish was refused because the agent's title, groups, run limits, prompts or const were changed, or the agent was published again, after the draft was made from it. Publish again with overwrite to replace them with the draft's.")
+    metaFieldsChanged: list[str] = Field(default_factory=list, description="With didMetaChange, the fields that differ between the draft and the agent: agentTitle, maxTime, maxCost, groups, const, and agentPrompts.<name> for each prompt. It can be empty when the values were changed and now match again.")
+    validationErrors: list[ValidationResult] = Field(default_factory=list, description="Set when the publish was refused because another agent took a new draft's name after the draft was validated.")
 
 
-@dev_router.post("/publishDraft", response_model=PublishDraftResponseModel, summary="Publish a draft agent", description="This publishes the draft agent to the system. It returns success false with didMetaChange when the agent's title, run limits or prompts were changed after the draft was made and overwrite is off.")
+@dev_router.post("/publishDraft", response_model=PublishDraftResponseModel, summary="Publish a draft agent", description="This publishes the draft agent to the system. It returns success false with didMetaChange when the agent's title, groups, run limits, prompts or const were changed after the draft was made and overwrite is off. It also returns success false when another agent took a new draft's name after it was validated.")
 async def publishDraft(item: PublishDraftModel, request: Request) -> PublishDraftResponseModel:
     name = ""
     if Hooks.has("onAgentPublish"):
@@ -335,7 +336,7 @@ class GetPastAgentModel(RequestModel):
     pastVersion: int
 
 
-@dev_router.post("/getPastAgent", response_model=AgentResponseModel, summary="Get a past version of an agent", description="Gets a past version of an agent. Only the versions from the last three months are maintained.")
+@dev_router.post("/getPastAgent", response_model=AgentResponseModel, summary="Get a past version of an agent", description="Gets a past version of an agent. Only its name, title, tag, definition, version and last publisher are returned; the other fields come back as defaults. How long a past version is kept depends on the account's plan.")
 async def getPastAgent(item: GetPastAgentModel, request: Request) -> AgentResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return AgentResponseModel.model_validate(ret)
@@ -378,10 +379,10 @@ async def updateTag(item: UpdateTagModel, request: Request) -> BaseResponseModel
 
 class UpdateAgentGroupsModel(RequestModel):
     agentName: AgentName = Field(..., description="Agent whose groups are being changed.")
-    groups: list[GroupName] = Field(..., min_length=1, description="The groups allowed to find and run the agent, replacing the ones it has. ['*'] opens it to everyone. Each must be a group that every profile the agent uses is open to.")
+    groups: list[GroupName] = Field(..., min_length=1, description="The groups whose end users can find and run the agent, replacing the ones it has. ['*'] opens it to everyone. Each must be a group that every profile the agent uses is open to.")
 
 
-@dev_router.post("/updateAgentGroups", response_model=BaseResponseModel, summary="Update an agent's groups", description="Changes the groups of one published agent, without publishing it again. The groups decide who can find and run the agent.")
+@dev_router.post("/updateAgentGroups", response_model=BaseResponseModel, summary="Update an agent's groups", description="Changes the groups of one published agent, without publishing it again. The groups decide which end users can find and run the agent; developers and above are not limited by them.")
 async def updateAgentGroups(item: UpdateAgentGroupsModel, request: Request) -> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return BaseResponseModel.model_validate(ret)
@@ -412,7 +413,7 @@ class PublishDescriptorResponseModel(BaseResponseModel):
 
 
 @dev_router.post("/publishDescriptor", response_model=PublishDescriptorResponseModel, summary="Publish an agent descriptor",
-                 description="Publish an agent descriptor and index it for search. The call returns when indexing is done, usually in about 15 seconds. Do not retry a slow call: a retry starts a second indexing of the same agent.")
+                 description="Publish an agent descriptor and index it for search. The call returns when indexing is done, usually in about 15 seconds. A second call for the same agent while one is running is refused.")
 async def publishDescriptor(item: PublishDescriptorModel, request: Request) -> PublishDescriptorResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return PublishDescriptorResponseModel.model_validate(ret)
@@ -427,23 +428,23 @@ async def deleteDescriptor(item: AgentNameModel, request: Request) -> BaseRespon
 # ----- audit log and docs -----
 
 class AuditLogModel(BaseModel):
-    data: dict[str, JsonValue] = Field(..., description="What happened, as structured values rather than a sentence. Keys come from a fixed vocabulary: agent, part, name, action, old, new, fields, added, removed, reason. Only field names are reported for a configuration change, never the values. Render the text to show the user from the entry type and these values.")
-    entryType: AuditEntryType | None = Field(default=None, description="What the entry is about.")
-    userEmail: str = Field(default="", description="Email of the user whose action created the entry. Empty if that user no longer exists.")
-    userName: str = Field(default="", description="Name of the user whose action created the entry.")
+    data: dict[str, JsonValue] = Field(..., description="What happened, as structured values rather than a sentence. Keys come from a fixed vocabulary: agent, agentVersion, part, name, action, old, new, fields, added, removed, reason, email, event, node, configName, version, message. A configuration change reports field names only, except the allowlist, which reports the entries added and removed. Render the text to show the user from the entry type and these values.")
+    entryType: AuditEntryType | str | None = Field(default=None, description="What the entry is about. An entry of a type that is no longer written is returned with its old type name.")
+    userEmail: str = Field(default="", description="Email of the user whose action created the entry. Empty if that user no longer exists or the entry came from an agent server.")
+    userName: str = Field(default="", description="Name of the user whose action created the entry, or the name of the agent server for an agentServer entry.")
     createdAt: int = Field(..., description="Time the entry was created, in epoch milliseconds.", json_schema_extra={"format": "int64"})
 
 
 class GetAuditLogModel(ReportWindow):
     nextCursor: str | None = Field(default=None, description="Opaque cursor from a prior response's nextCursor. Omit or null to fetch the first page.")
     limit: int = Field(default=10, ge=1, le=25, description="The maximum number of results to return.")
-    entryType: AuditEntryType | None = Field(default=None, description="Only return entries of this type. Cannot be combined with email.")
+    entryType: AuditEntryType | None = Field(default=None, description="Only return entries of this type. Cannot be combined with userEmail.")
     userEmail: EmailStr | None = Field(default=None, description="Only return entries created by this user. Cannot be combined with entryType.")
 
     @model_validator(mode="after")
     def _one_filter_only(self) -> Self:
         if self.userEmail is not None and self.entryType is not None:
-            raise ShowMessage("Filter by either email or entryType, not both.")
+            raise ShowMessage("Filter by either userEmail or entryType, not both.")
         return self
 
 
@@ -452,7 +453,7 @@ class GetAuditLogResponseModel(BaseResponseModel):
     nextCursor: str | None = None
 
 
-@dev_router.post("/getAuditLog", response_model=GetAuditLogResponseModel, summary="Get the audit log", description="Gets the workspace audit log, newest first — for example, submissions of agents for indexing or removal and their outcomes. Can be narrowed by time range and entry type.")
+@dev_router.post("/getAuditLog", response_model=GetAuditLogResponseModel, summary="Get the audit log", description="Gets the audit log for a time window, newest first: for example agents published, indexed or removed from the index, and configuration changes. Can be filtered by entry type or by user, not both. Entries above the caller's role are not returned.")
 async def getAuditLog(item: GetAuditLogModel, request: Request) -> GetAuditLogResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return GetAuditLogResponseModel.model_validate(ret)
@@ -491,7 +492,7 @@ class ApiConnectionPoolNamesResponseModel(BaseResponseModel):
     apiConnectionPoolNames: list[str] = Field(..., description="Names of the API connection pools defined in the system.")
 
 
-@dev_router.post("/getApiConnectionPoolNames", response_model=ApiConnectionPoolNamesResponseModel, summary="Get the API connection pool names", description="Gets the names of the API connection pools defined in the system. LLM profiles, API profiles and agent server configs must use one of the pools named here.")
+@dev_router.post("/getApiConnectionPoolNames", response_model=ApiConnectionPoolNamesResponseModel, summary="Get the API connection pool names", description="Gets the names of the API connection pools defined in the system. LLM profiles and API profiles must use one of the pools named here.")
 async def getApiConnectionPoolNames(item: EmptyRequestModel, request: Request) -> ApiConnectionPoolNamesResponseModel:
     return ApiConnectionPoolNamesResponseModel(success=True,
                                                apiConnectionPoolNames=await api_connection_pool_names(request))
@@ -622,6 +623,8 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                 vr.convid = earm.convid
                 vr.agentName = earm.agentName
                 vr.askInput = earm.askInput
+                if not stream_iter.is_real:
+                    vr.output = earm.output
                 if earm.resultCode == AgentExecResult.success.value:
                     stream_iter.trace(lambda: "Validation successful", TraceType.flow)
                     await RestCall.call_method(request, "setExecutionValidated", {"draftid": item.draftid})
@@ -645,7 +648,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
 
 
 @dev_router.post("/validateDraftStream", summary="Validate a draft",
-                  description="Runs the draft against its validation request, with tracing on. Progress and traces can be streamed with stream=true. A draft must validate before it can be published.",
+                  description="Compiles and checks the draft, then runs it against its validation request. Progress and traces are streamed with stream=true. A draft must validate before it can be published.",
                   response_model=ValidateDraftResponseModel,
                   responses={ 200: { "model": StreamDraftReturn } })
 async def validateDraftStream(item: ValidateDraftModel, request: Request) -> StreamingResponse | ValidateDraftResponseModel:

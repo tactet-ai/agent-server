@@ -31,7 +31,7 @@ def _within_word_limit(value: str) -> str:
 
 DocsQuestion = Annotated[str, Field(min_length=8, max_length=1000), AfterValidator(_within_word_limit)]
 
-_CLOUD_SEARCH_REQUEST_MAX = 500
+_CLOUD_SEARCH_REQUEST_MAX = 1000
 
 SearchText = Annotated[str, Field(min_length=8, max_length=10000)]
 
@@ -67,8 +67,8 @@ class ReportWindow(RequestModel):
 
 class ErrorResponseModel(BaseModel):
     message: str = Field(..., title="Error message", description="What went wrong, written to be displayed in the UI.")
-    path: str = Field(default="", exclude_if=lambda value: not value, title="Path", description="Where in the agent the error happened, as a dotted path such as main.commands.trace, so the UI can link to it. Empty when the error has no location.")
-    cause: str | None = Field(default=None, exclude_if=lambda value: value is None, title="Cause", description="The name of the underlying error, when the failure was caused by another one.")
+    path: str = Field(default="", exclude_if=lambda value: not value, title="Path", description="Where in the agent the error happened, as a dotted path such as main.commands.trace, so the UI can link to it. Left out when the error has no location.")
+    cause: str | None = Field(default=None, exclude_if=lambda value: value is None, title="Cause", description="The text of the underlying error. Set only when the Tactet service could not be reached.")
     data: dict[str, Any] = Field(default_factory=dict, title="Error data", description="Structured details about the error, when there are any.")
 
 class BaseResponseModel(BaseModel):
@@ -86,7 +86,7 @@ class DraftResponseModel(BaseResponseModel):
     draftUpdatedAt: int = Field(default=0, description="Last time the draft was updated in epoch milliseconds.", json_schema_extra={"format": "int64"}, title="Updated at")
     agentDefinition: AgentType | None = Field(default=None, description="The agent definition, as JSON.", title="Agent definition")
     agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, description="The prompts the agent will have when this draft is published, by name.", title="Prompts")
-    draftAgentHasChanged: bool = Field(default=False, description="Whether the agent has been published by another user, after this draft was created (changes should be merged before the draft can be published).", title="Agent has changed")
+    draftAgentHasChanged: bool = Field(default=False, description="Whether a new version of the agent was published after this draft was created (the changes must be merged before the draft can be published).", title="Agent has changed")
     validationRequest: str | None = Field(default=None, description="The request the draft is run against to validate it.", title="Validation request")
     draftCompilationValidated: bool = Field(default=False, description="Whether the draft definition compiles and passed the security checks.", title="Compilation validated")
     draftExecutionValidated: bool = Field(default=False, description="Whether the draft ran successfully against its validation request. Both this and draftCompilationValidated must be true before the draft can be published.", title="Execution validated")
@@ -103,7 +103,7 @@ ASK_KEY = "ask_"
 
 
 class ExecAgentResponseModel(BaseResponseModel):
-    convid: str | None = Field(default=None, description="Identifier of this conversation. Send it back to continue with the same agent.", title="Conversation id")
+    convid: str | None = Field(default=None, description="Identifier of this conversation. Send it back to continue the conversation.", title="Conversation id")
     agentName: str | None = Field(default=None, description="The name of the agent that was executed.", title="Agent name")
     output: AgentOutput | None = Field(default=None, description="The agent's output. Set only when the agent was called without streaming.", title="Output")
     resultCode: str = Field(default="", description="How the agent run ended.", title="Result code")

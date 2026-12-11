@@ -74,8 +74,6 @@ class SystemConfigPart(StrEnum):
 
 class AuthMethod(StrEnum):
     builtin = auto()
-    passwordless = auto()
-    saml2 = auto()
     oidc = auto()
 
 

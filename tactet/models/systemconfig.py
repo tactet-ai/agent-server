@@ -14,6 +14,8 @@ from .configtypes import SystemConfigPart, AgentConfigPart, AuthMethod, ProfileN
     EncryptionKeyName
 from .schemaobjects import ServiceLevel
 
+AGENT_MAX_LENGTH_CEILING = 20480
+
 ProfileDoc = Annotated[str, Field(default="", title="Documentation", description="Documentation of what this profile is used for. This field is optional. It can be useful in generating agent definitions.", max_length=500)]
 
 class SecretsUsedModel(BaseModel):
@@ -21,7 +23,7 @@ class SecretsUsedModel(BaseModel):
 
 class NamedBaseModel(BaseModel):
     name: ProfileName = Field(..., title="Name", description="The name this profile is referred to by, in agents and in other configuration.")
-    doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this profile, for whoever maintains the configuration.")
+    doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this profile. They are returned with the list of profiles and given to Draft with AI, so write what the profile is for.")
 
 class TimeoutModel(BaseModel):
     connect: float = Field(default=10.0, title="Connection timeout (seconds)", description="How long to wait to establish the TCP/TLS connection, in seconds.")
@@ -82,7 +84,7 @@ class ApiConnectionPoolsModel(BaseModel):
 
 class ValueModel(BaseModel):
     value: ExprString = Field(..., title="Value")
-    override: bool = Field(default=False, title="Override", description="Whether this header value can be overridden.")
+    override: bool = Field(default=False, title="Override", description="Whether this value can be overridden. It applies to a header and to a query parameter alike.")
 
 class PathAdd(StrEnum):
     can = auto()
@@ -119,7 +121,7 @@ class DbConnectionPool(BaseModel):
     isolationLevel: Literal["READ COMMITTED", "AUTOCOMMIT"] | None = Field(
         default=None,
         title="Isolation level",
-        description="The transaction isolation level, such as 'READ COMMITTED' or 'AUTOCOMMIT'. Leave unset for the driver's default."
+        description="The transaction isolation level: 'READ COMMITTED' or 'AUTOCOMMIT'. Leave unset for the driver's default."
     )
     poolSize: int = Field(
         default=3,
@@ -155,7 +157,7 @@ class DbConnectionPool(BaseModel):
         default=300,
         ge=0,
         title="Idle timeout (seconds)",
-        description="Close a pool and its connections after it has not been used for this many seconds. 0 keeps it open until the profile changes.",
+        description="Close a pool and its connections after it has not been used for this many seconds. 0 keeps it open. Whatever the value, a change to any database profile replaces every pool, and a pool is closed when its connection string evaluates to a different value.",
     )
 
 
@@ -184,7 +186,7 @@ SafeMcpName = Annotated[
 class McpServerModel(SecretsUsedModel):
     type: Literal[AgentConfigPart.mcp] = Field(default=AgentConfigPart.mcp, title="Config part", description="Identifies which configuration part this is.")
     name: SafeMcpName = Field(..., title="Name", description="The name agents use to refer to this MCP server.")
-    doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this server, for whoever maintains the configuration.")
+    doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this server. They are returned with the list of profiles and given to Draft with AI, so write what the server is for.")
     url: ExprString = Field(
         ...,
         title="Server URL",
@@ -198,7 +200,7 @@ class McpServerModel(SecretsUsedModel):
     retryableErrorCodes: list[int] = Field(
         default_factory=lambda: [-32600, -32601, -32602],
         title="Retryable error codes",
-        description="MCP (JSON-RPC) error codes treated as recoverable: the error is given back to the LLM to correct itself instead of failing the agent. Defaults to -32600 (invalid request), -32601 (method not found) and -32602 (invalid params).",
+        description="MCP (JSON-RPC) error codes treated as recoverable: the error is given back to the LLM to correct itself instead of failing the agent. Defaults to -32600 (invalid request), -32601 (method not found) and -32602 (invalid params). A listed code is recoverable only when the error carries a message. A tool result that the server marks as an error is always given back to the LLM.",
     )
 
 class ModelDetails(BaseModel):
@@ -209,18 +211,18 @@ class ModelDetails(BaseModel):
 
 class LlmModel(NamedBaseModel, SecretsUsedModel):
     type: Literal[AgentConfigPart.llm] = Field(default=AgentConfigPart.llm, title="Config part", description="Identifies which configuration part this is.")
-    adapter: str = Field(default="openai", title="Adapter", description="The adapter that connects to this LLM: a bundled adapter, or a custom adapter class that implements the LlmAdapter interface and is listed under LLM adapters on the Hooks page.")
-    url: ExprString = Field(default="https://api.openai.com", title="Server URL", description="The URL of the LLM server.")
+    adapter: str = Field(..., min_length=1, title="Adapter", description="The adapter that connects to this LLM: a bundled adapter, or a custom adapter class that implements the LlmAdapter interface and is listed under LLM adapters on the Hooks page.")
+    url: ExprString = Field(..., min_length=1, title="Server URL", description="The full URL each request is posted to. Nothing is added to it, so include the endpoint path. A query string in it is sent as query parameters.")
     headers: dict[str, ExprString] = Field(default_factory=dict, title="HTTP headers", description="Headers added to the request. Values are dynamic strings, as in agents.")
     queryParams: dict[str, ExprString] = Field(default_factory=dict, title="Query parameters", description="Query parameters. Values are dynamic strings, as in agents.")
     additionalParams: DynamicDict = Field(default_factory=dict, title="Additional parameters", description="Additional parameters to send to the LLM. They are merged with the parameters the adapter class produces and win wherever the two disagree. String values are interpreted as dynamic strings, as in agents.")
     model: str = Field(..., title="Model", description="The model this profile calls. A profile represents one model of one vendor; to use another model, define another profile.")
     pricing: ModelDetails = Field(default_factory=ModelDetails, title="Pricing", description="The model's prices per million tokens. The cost of a run is calculated from these.")
     maxTokens: int = Field(default=5000, title="Max tokens",
-                           description="The token ceiling for agents using this profile. An agent may ask for fewer but not more. What it counts depends on the vendor.")
+                           description="The output token limit sent with every LLM call that uses this profile. An agent cannot change it. What it counts depends on the vendor.")
     retries: int = Field(default=1, title="Retries", description="How many times a failed request is retried.")
     connectionPoolName: ProfileName = Field(default="default", title="Connection pool", description="The connection pool used for calls to the LLM server.")
-    maxTools: int = Field(default=10, title="Max tools", description="The most tools that may be sent in a single call.")
+    maxTools: int = Field(default=10, title="Max tools", description="The most agent functions and MCP tools an llm command may offer in a single call. Vendor tools are not counted. An agent that goes over it fails.")
     toolErrorPrompt: str = Field(default="Tool returned an error. If changing the arguments to the tool would get past this error, change the arguments. Otherwise, if the tool can be skipped, skip it. As a last resort, provide a text error message and end the conversation.", title="Tool error prompt",
                              description="The message sent to the LLM when a tool call fails.")
 
@@ -249,13 +251,14 @@ class AgentSecretsModel(BaseModel):
         default=60,
         title="Cache duration (minutes)",
         description="How long to cache a secret after retrieval. "
-                    "0 disables caching; a negative value caches until the application stops.",
+                    "0 disables caching; a negative value caches until the application stops. "
+                    "The cache is also cleared when the secrets configuration changes.",
     )
 
 class CookieModel(BaseModel):
     key: Literal["tactet_session"] = Field(default="tactet_session", title="Cookie name", description="The name of the session cookie.")
     path: Literal["/"] = Field(default="/", title="Path", description="The path the cookie is sent for.")
-    httponly: Literal[True] = Field(default=True, title="HTTP only", description="Whether the cookie is hidden from JavaScript. Leave on unless a client needs to read it.")
+    httponly: Literal[True] = Field(default=True, title="HTTP only", description="The cookie is always hidden from JavaScript, so a script running in the page cannot read the session.")
     max_age: int = Field(default=86400, title="Max age (seconds)", description="How long the cookie lives, in seconds.")
     domain: str = Field(default="", title="Domain", description="The domain the cookie is valid for.")
     secure: bool = Field(default=True, title="Require HTTPS", description="Whether the browser sends the cookie only over HTTPS.")
@@ -266,9 +269,12 @@ class EmailFormat(BaseModel):
     subject: str = Field(default=..., title="Subject", description="The subject line of the email.")
     bodyHtml: str = Field(default=..., title="HTML body", description="The body of the email, as HTML. This must be set.")
 
+MIN_PASSWORD_LENGTH = 6
+MAX_PASSWORD_LENGTH = 128
+
 class PasswordModel(BaseModel):
-    minLength: int = Field(default=8, title="Minimum length", description="The fewest characters a password may have.", ge=4, le=128)
-    maxLength: int = Field(default=128, title="Maximum length", description="The most characters a password may have.", ge=4, le=128)
+    minLength: int = Field(default=8, title="Minimum length", description="The fewest characters a password may have.", ge=MIN_PASSWORD_LENGTH, le=MAX_PASSWORD_LENGTH)
+    maxLength: int = Field(default=128, title="Maximum length", description="The most characters a password may have.", ge=MIN_PASSWORD_LENGTH, le=MAX_PASSWORD_LENGTH)
     minSpecialChars: int = Field(default=2, title="Minimum special characters", description="How many special characters a password must contain.", ge=0)
     minUpper: int = Field(default=2, title="Minimum uppercase letters", description="How many uppercase letters a password must contain.", ge=0)
     minLower: int = Field(default=2, title="Minimum lowercase letters", description="How many lowercase letters a password must contain.", ge=0)
@@ -296,14 +302,14 @@ class BuiltinAuthModel(BaseModel):
     reauthenticateAfterMinutes: int = Field(default=720, title="Re-authenticate after (minutes)", description="How long a session lasts before the user must sign in again, however active they are.", ge=5)
     emailCodeActiveMinutes: int = Field(default=30, title="Emailed code validity (minutes)", description="How long a code emailed for a new user or a password reset stays usable.", ge=1)
     mustChangePasswordEveryDays: int = Field(default=365, title="Force password change (days)", description="How often users must choose a new password.", ge=1, le=3650)
-    emailDomain: str | None = Field(default=None, title="Allowed email domain", description="Only addresses in this domain may have accounts.")
+    emailDomain: str | None = Field(default=None, title="Allowed email domain", description="Only addresses in this domain can be added with addUsers. People created by single sign-on are checked against allowedEmailDomains instead.")
     newUserEmail: EmailFormat = Field(
         default_factory=lambda: EmailFormat(
             subject="Welcome to Tactet",
             bodyHtml="",
         ),
         title="New user email",
-        description="Sent when an administrator adds a user.",
+        description="Sent when an administrator adds a user with sendEmail on.",
     )
     forgotPasswordEmail: EmailFormat = Field(
         default_factory=lambda: EmailFormat(
@@ -311,7 +317,7 @@ class BuiltinAuthModel(BaseModel):
             bodyHtml="",
         ),
         title="Password reset email",
-        description="Sent when a user asks to reset their password.",
+        description="Sent when a user asks to reset their password. A newly added user gets the same email to set a first password.",
     )
 
 class SsoProvisioning(StrEnum):
@@ -336,7 +342,7 @@ class OidcAuthModel(BaseModel):
     emailClaim: str = Field(default="email", title="Email claim", description="Which claim in the token holds the email address.", max_length=100)
     nameClaim: str = Field(default="name", title="Name claim", description="Which claim in the token holds the person's name.", max_length=100)
     provisioning: SsoProvisioning = Field(default=SsoProvisioning.reject, title="Unknown users", description="What to do when somebody signs in and has no account here.")
-    groupsFromProvider: SsoGroups = Field(default=SsoGroups.matchingOnly, title="Groups from the provider", description="What to do with the groups the provider sends for a person. Off: ignore them, and administrators set each person's groups here. Matching only: the person gets the provider's groups that are already on this account's list of groups. Auto create: every group the provider sends is added to this account's list and given to the person. With the last two, a person's groups are replaced at every sign-in, whenever the provider sends a list.")
+    groupsFromProvider: SsoGroups = Field(default=SsoGroups.matchingOnly, title="Groups from the provider", description="What to do with the groups the provider sends for a person. Off: ignore them, and administrators set each person's groups here. Matching only: the person gets the provider's groups that are already on this account's list of groups. Auto create: every group the provider sends is added to this account's list and given to the person. With the last two, a person's groups are replaced at every sign-in, whenever the provider sends a list. A name over 256 characters and the name '*' are always left out. With auto create, no group is added when the account's list would pass its limit. A person gets at most the limit of groups per person.")
     groupsClaim: str = Field(default="groups", title="Groups claim", description="Which claim in the token holds the person's groups, as a list of names.", max_length=100)
     allowedEmailDomains: list[str] = Field(default_factory=list, title="Allowed email domains", description="Only addresses in these domains may sign in. Leave it empty to allow any address the provider vouches for.", max_length=20)
 
@@ -347,32 +353,13 @@ class OidcAuthModel(BaseModel):
         return self
 
 
-class Saml2AuthModel(BaseModel):
-    method: Literal[AuthMethod.saml2] = Field(default=AuthMethod.saml2, title="Sign-in method", description="Identifies which sign-in method this is.")
-    idpEntityId: str = Field(..., title="Identity provider id", description="The identity provider's entity id, which is what the assertion's issuer must match.", max_length=500)
-    idpSsoUrl: str = Field(..., title="Identity provider sign-in URL", description="Where the browser is sent to sign in.", max_length=500)
-    idpCertificate: str = Field(..., title="Identity provider certificate", description="The provider's signing certificate, in PEM form. Every assertion is checked against it, so it must be replaced whenever the provider's certificate changes.", max_length=20000)
-    spEntityId: str = Field(..., title="Service provider id", description="The entity id this account is known by at the identity provider.", max_length=500)
-    acsUrl: str = Field(..., title="Sign-in return address", description="The address the identity provider sends people back to, which is this agent server as it is reached from a browser, such as https://tactet.example.com/api/auth/saml/acs.", max_length=500)
-    emailAttribute: str = Field(default="email", title="Email attribute", description="Which attribute in the assertion holds the email address. Identity providers differ, so check what yours sends.", max_length=200)
-    nameAttribute: str = Field(default="displayName", title="Name attribute", description="Which attribute in the assertion holds the person's name.", max_length=200)
-    provisioning: SsoProvisioning = Field(default=SsoProvisioning.reject, title="Unknown users", description="What to do when somebody signs in and has no account here.")
-    allowedEmailDomains: list[str] = Field(default_factory=list, title="Allowed email domains", description="Only addresses in these domains may sign in. Leave it empty to allow any address the identity provider vouches for.", max_length=20)
-
-
-AuthModelUnion: TypeAlias = Annotated[
-        OidcAuthModel | Saml2AuthModel,
-        Field(discriminator="method"),
-]
-
-
 class AuthModel(BaseModel):
     type: Literal[SystemConfigPart.auth] = Field(default=SystemConfigPart.auth, title="Config part", description="Identifies which configuration part this is.")
     cookie: CookieModel = Field(default_factory=CookieModel, title="Session cookie", description="Cookie settings for user sessions.")
     integrationTokenMaxAgeDays: int | None = Field(default=365, title="Integration token max age (days)", description="How long a token issued to an integration stays valid. Leave empty for tokens that never expire.", ge=1)
     builtinAuth: BuiltinAuthModel = Field(default_factory=BuiltinAuthModel, title="Password sign-in", description="The settings for signing in with an email and a password: the password policy, session lengths, and the emails sent to users. Every account starts with this, and keeps these settings even when single sign-on is the way in.")
     isBuiltinAllowed: bool = Field(default=True, title="Password sign-in allowed", description="Whether users may sign in with a password. Turn it off only once single sign-on is configured and proven, or nobody can sign in. With it on beside single sign-on, both are offered.")
-    sso: AuthModelUnion | None = Field(default=None, title="Single sign-on", description="How users of this account sign in with single sign-on, and the settings for that method. Empty means password sign-in only.")
+    sso: OidcAuthModel | None = Field(default=None, title="Single sign-on", description="The OpenID Connect settings this account's users sign in with. Empty means password sign-in only.")
 
     @model_validator(mode="after")
     def some_way_in(self) -> Self:
@@ -431,7 +418,7 @@ class CompileOptions(BaseModel):
     operators: OperatorMappingModel = Field(default_factory=OperatorMappingModel, title="Operators", description="Which Python operators agent expressions may use, and how each is evaluated.")
     maxComprehensionDepth: int = Field(default=4, title="Max comprehension depth", description="How deeply comprehensions may be nested in an expression.")
     maxGeneratorsInComprehension: int = Field(default=3, title="Max generators per comprehension", description="How many 'for' clauses a single comprehension may have.")
-    agentMaxLength: int = Field(default=20480, title="Max agent length", description="The most characters an agent definition may contain.")
+    agentMaxLength: int = Field(default=AGENT_MAX_LENGTH_CEILING, ge=1, le=AGENT_MAX_LENGTH_CEILING, title="Max agent length", description="The most characters an agent definition may contain, comments included. It cannot be set above 20,480.")
 
 class AgentServerRoute(StrEnum):
     owner = auto()
@@ -466,11 +453,6 @@ class AgentServerModels(BaseModel):
             raise ValueError("A 'default' server config must be specified.")
         return self
 
-class QueryLogging(StrEnum):
-    always = auto()
-    failureOnly = "failureOnly"
-    none = auto()
-
 class EncryptionSource(StrEnum):
     client = auto()
     cloud = auto()
@@ -482,7 +464,7 @@ class EncryptionKey(BaseModel):
 class EncryptionModel(BaseModel):
     type: Literal[SystemConfigPart.encryption] = Field(default=SystemConfigPart.encryption, title="Config part", description="Identifies which configuration part this is.")
     encryptionSource: EncryptionSource = Field(default=EncryptionSource.cloud, title="Encryption source", description="By default Tactet manages a key for this account. Override this to use end-to-end encryption, which needs the encryptionKey hook.")
-    keys: list[EncryptionKey] = Field(default_factory=list, title="Keys", description="The keys in use. The last one is current. Keep every key that stored data still uses: conversation state for the account's conversation retention period, pinned conversations for as long as they are kept, and memories for a year after their last use.")
+    keys: list[EncryptionKey] = Field(default_factory=list, title="Keys", description="The keys in use. The last one is current, and it is the only entry read from this list: an earlier key is asked for by name through the encryptionKey hook. Keep every key that stored data still uses: agent and draft constants and conversation titles, conversation state for the account's conversation retention period, pinned conversations for as long as they are kept, and memories for a year after their last use.")
 
 ImportPath = Annotated[str, Field(
     pattern=r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$", max_length=200,
@@ -491,7 +473,7 @@ ImportPath = Annotated[str, Field(
 
 
 class HooksModel(BaseModel):
-    type: Literal[SystemConfigPart.hooks] = Field(default=SystemConfigPart.hooks, title="Config part", description="Python functions and classes this server calls at set points. They are loaded when the agent server starts, so a change takes effect only after a restart. A path that cannot be loaded is logged, and the agent server then refuses to run agents until it is fixed. Every function must be async and takes one dict argument holding what is relevant to the call, including isValidation. Only vault and encryptionKey return a value. To refuse, a function raises an exception, and its message is shown as it is. The code must be installed on every agent server of this account.")
+    type: Literal[SystemConfigPart.hooks] = Field(default=SystemConfigPart.hooks, title="Config part", description="Python functions and classes this server calls at set points. They are loaded when the agent server starts, so a change takes effect only after a restart. A path that cannot be loaded is logged, and the agent server then refuses to run agents until it is fixed. Every function must be async and takes one dict argument holding what is relevant to the call. The hooks called during an agent run also get isValidation. Only vault and encryptionKey return a value. To refuse, a function raises an exception, and its message is shown as it is. The code must be installed on every agent server of this account.")
     onStart: ImportPath | None = Field(default=None, title="On server start", description="Called once when the agent server starts. If it raises, the server does not start.")
     onEnd: ImportPath | None = Field(default=None, title="On server stop", description="Called when the agent server shuts down normally. It is not called if the process is killed. If it raises, the message is logged.")
     onAgentStart: ImportPath | None = Field(default=None, title="On agent start", description="Called before an agent runs, with isNewConversation and startFromAsk. If it raises, the agent stops.")
@@ -499,11 +481,11 @@ class HooksModel(BaseModel):
     onAgentError: ImportPath | None = Field(default=None, title="On agent error", description="Called after an agent fails, before the run is recorded. If it raises, its message is reported as the error.")
     onAgentPublish: ImportPath | None = Field(default=None, title="On agent publish", description="Called after an agent is published, with its name, version, definition, title, tag and the publisher's email. If it raises, the caller gets an error that says the agent was published.")
     onAgentDelete: ImportPath | None = Field(default=None, title="On agent delete", description="Called after an agent is deleted, with its name. If it raises, the caller gets an error that says the agent was deleted.")
-    vault: ImportPath | None = Field(default=None, title="Secrets vault", description="Returns the value of a secret, given its name, for the vault secret source. Called before an agent runs, for each secret the agent reads.")
+    vault: ImportPath | None = Field(default=None, title="Secrets vault", description="Returns the value of a secret, given its name, for the vault secret source. Called before an agent runs, for each secret the agent reads, and for a profile's secrets when a command first uses the profile. It is not called for a secret that is still cached.")
     encryptionKey: ImportPath | None = Field(default=None, title="Encryption key", description="Returns the encryption key as bytes, given keyName, for end-to-end encryption.")
-    beforeLlmCall: ImportPath | None = Field(default=None, title="Before an LLM call", description="Called with each request before it is sent to a language model. It cannot change the request. If it raises, the agent stops.")
-    afterLlmCall: ImportPath | None = Field(default=None, title="After an LLM call", description="Called with each response from a language model. It cannot change the response. If it raises, the agent stops.")
-    beforeApiCall: ImportPath | None = Field(default=None, title="Before an API call", description="Called before an api command sends its request, with the method, URL, headers, query parameters, body and profile. If it raises, the request is not sent and the agent stops.")
+    beforeLlmCall: ImportPath | None = Field(default=None, title="Before an LLM call", description="Called with each request before it is sent to a language model. It cannot change the request. If it raises, the agent stops; inside a function the LLM called as a tool, it is an ordinary error that onError can handle.")
+    afterLlmCall: ImportPath | None = Field(default=None, title="After an LLM call", description="Called with each response from a language model. It cannot change the response. If it raises, the agent stops; inside a function the LLM called as a tool, it is an ordinary error that onError can handle.")
+    beforeApiCall: ImportPath | None = Field(default=None, title="Before an API call", description="Called before an api command sends its request, with the method, URL, headers, query parameters, body and profile. If it raises, the request is not sent and the agent stops; inside a function the LLM called as a tool, it is an ordinary error that onError can handle.")
     llmAdapters: list[ImportPath] = Field(default_factory=list, title="LLM adapters", description="LlmAdapter classes that add support for more language model vendors. Each must build with no arguments.")
     agentConfigValidators: dict[AgentConfigPart, ImportPath] = Field(default_factory=dict, title="Agent configuration validators", description="A function per agent configuration part that checks a profile before it is saved, given the profile. If it raises, the save is refused with its message.")
 
@@ -531,18 +513,18 @@ AgentConfigModelUnion: TypeAlias = Annotated[
 ]
 
 class AgentRuntime(BaseModel):
-    updated: int | None = Field(default=None, title="Updated at", description="When this runtime configuration was produced, in epoch milliseconds.")
+    updated: int | None = Field(default=None, title="Updated at", description="When the account's configuration or agents last changed, in epoch milliseconds.")
     accountName: str = Field(default='', title="Account name", description="The name of this account, so a client sees a rename without an agent server restart.")
     serviceLevel: ServiceLevel = Field(default=ServiceLevel.free, title="Service level", description="What this account is entitled to, free or paid.")
-    serverIp: str = Field(default='', title="Server IP", description="The address this agent server is reached at, so it refreshes without a restart.")
-    docsweb: str = Field(default="https://docs.tactet.com/docsweb", title="UI docs address", description="The UI reads certain dynamic fields from this address.")
+    serverIp: str = Field(default='', title="Server IP", description="The address this agent server's call came from, as the cloud sees it.")
+    docsweb: str = Field(default="https://docs.tactet.com/docsweb", title="UI docs address", description="The agent server fetches certain dynamic fields from this address and serves them through getDocsWeb.")
     updatedSystemConfigs: dict[str, SystemConfigModelUnion] = Field(default_factory=dict, title="System configuration", description="The system configuration parts that changed since the agent server last asked.")
-    updatedAgentConfigs: dict[str, list[AgentConfigModelUnion]] = Field(default_factory=dict, title="Agent configuration", description="The agent configuration profiles that changed since the agent server last asked.")
+    updatedAgentConfigs: dict[str, list[AgentConfigModelUnion]] = Field(default_factory=dict, title="Agent configuration", description="Every profile of each configuration part that changed since the agent server last asked.")
     passwordHelp: str = Field(default='', title="Password help", description="The password rules text, shown wherever a password is chosen.")
     authMethod: AuthMethod = Field(default=AuthMethod.builtin, title="Sign-in method", description="The single sign-on method when the account has one, else builtin; so a client knows what to offer before anyone types.")
     isBuiltinAllowed: bool = Field(default=True, title="Password sign-in allowed", description="Whether a password sign-in is offered as well. False only when single sign-on is the only way in.")
     integrationTokenMaxAgeDays: int | None = Field(default=None, title="Integration token max age (days)", description="The longest an integration token may last on this account, so a client can bound what it asks for. Empty means they do not expire.")
-    agentLastChanged: dict[str, int] = Field(default_factory=dict, title="Agents last changed", description="When each agent that changed since the last refresh was last changed (lastChanged, epoch milliseconds), so an agent server can drop the ones it has cached. It moves on any change to the agent - definition, title, tag, run time or cost limit - not just a new version.")
+    agentLastChanged: dict[str, int] = Field(default_factory=dict, title="Agents last changed", description="When each agent that changed since the last refresh was last changed (lastChanged, epoch milliseconds), so an agent server can drop the ones it has cached. It moves on a publish and on a change to the title, groups, run time or cost limit, not just on a new version. A tag change does not move it, because an agent server does not hold the tag.")
     agentStatusUpdated: int = Field(default=0, title="Agent status updated", description="When an agent was last added or deleted, in epoch milliseconds. An agent server sends it back as lastUpdatedAgentStatus.")
     agentNames: list[str] | None = Field(default=None, title="Agent names", description="Every agent in the account, sent only when agentStatusUpdated differs from the lastUpdatedAgentStatus the agent server sent. An agent server drops every cached agent not in it. Left out when nothing was added or deleted; an empty list means the account has no agents.")
 

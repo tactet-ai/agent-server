@@ -43,9 +43,11 @@ class ForCommand(CommandExec):
         if isinstance(index_names, str):
             index_names = [index_names]
         max_iterations = executor.param(function, command, command_ns, AgentWords.maxIterations, ExpectedType.intt)
-        system_cap = max_iterations is None
+        system_max = executor.runtime.validation.maxIterationLoops
+        own_max = max_iterations
+        system_cap = own_max is None or own_max > system_max
         if system_cap:
-            max_iterations = executor.runtime.validation.maxIterationLoops
+            max_iterations = system_max
 
         executor.stream_iter.trace(lambda: f"For loop over a {iterable_kind}, binding {index_names}, "
                                            f"at most {max_iterations} iterations", TraceType.flow, inv.path)
@@ -58,8 +60,11 @@ class ForCommand(CommandExec):
                 break
             if index > max_iterations:
                 if system_cap:
+                    if own_max is None:
+                        raise ShowMessage(f"For loop iterations greater than the max configured: {max_iterations}. "
+                                          f"Set maxIterations to process only the first items.")
                     raise ShowMessage(f"For loop iterations greater than the max configured: {max_iterations}. "
-                                      f"Set maxIterations to process only the first items.")
+                                      f"The maxIterations of this command, {own_max}, is above that limit.")
                 break
             if isinstance(val, tuple) and len(index_names) > 1:
                 for i, name in enumerate(index_names):

@@ -311,7 +311,8 @@ class ConversationRun:
         if er.result_code == AgentExecResult.stopped:
             self.stream_iter.trace(lambda: f"Stopped agent: {title}", TraceType.flow)
             return ExecAgentResponseModel(success=False, convid=self.convid, agentName=self.agent_name,
-                                          resultCode=er.result_code, errorMessage=er.error_message, output=self.output)
+                                          resultCode=er.result_code, output=self.output,
+                                          error=ErrorResponseModel(message=er.error_message) if er.error_message else None)
         if er.result_code == AgentExecResult.timedOut:
             self.stream_iter.progress(f"{title} timed out")
         else:

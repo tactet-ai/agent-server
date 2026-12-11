@@ -39,10 +39,11 @@ class ExecuteAgentModel(RequestModel):
 class SearchModel(RequestModel):
     request: SearchText = Field(..., description="The user's request.")
     tag: TagFilter | None = Field(default=None, title="Filter tag",
-                                  description="Filter searches by this tag. Set it to an empty string to search every tag.")
+                                  description="Search only agents with this tag. Leave it out, or set it to an empty string, to search every tag.")
     rerank: bool = Field(default=False, title="Rerank",
-                         description="Set to true to rerank the matching agents by comparing the request with their descriptions. "
-                                     "If reranking takes too long or fails, the results come back in search order.")
+                         description="Set to true to have a model pick the best match by comparing the request with the agents' descriptions. "
+                                     "Its pick moves to the front and the rest stay in search order. "
+                                     "If that takes too long or fails, the results come back in search order.")
     rerankModel: RerankModel = Field(default=RerankModel.jev, title="Rerank model", description="The model that reranks the results.")
     maxResults: SearchResultCount = Field(default=MAX_SEARCH_RESULTS, title="Maximum results",
                                           description="The most agents to return, from 1 to 3.")

@@ -23,8 +23,8 @@ class AgentPromptModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     system: Annotated[PromptText | None, Field(default=None, title="System prompt", description="The system text. It must evaluate to text.")]
-    user: Annotated[PromptText | None, Field(default=None, title="User prompt", description="The user text. Evaluated at each LLM call that uses this prompt. It must evaluate to text, a content part ({contentType: text|image}), or a list of them.")]
-    scope: Annotated[PromptScope, Field(default=PromptScope.conversation, title="Scope", description="How long the prompt's history is kept.")]
+    user: Annotated[PromptText | None, Field(default=None, title="User prompt", description="The user text. Evaluated once per llm command, before its tool loop, at the same moment as the system text. It must evaluate to text, a content part ({contentType: text|image}), or a list of them.")]
+    scope: Annotated[PromptScope, Field(default=PromptScope.conversation, title="Scope", description="Who shares the prompt's history and how long it is kept. conversation and agent are kept equally long and differ in who shares the history. local lasts one run.")]
     doc: Annotated[str | None, Field(default=None, title="Documentation", description="What the prompt is for. Shown to Draft with AI in place of the prompt's text.")]
 
     @model_validator(mode="after")

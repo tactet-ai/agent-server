@@ -103,12 +103,12 @@ class UserRoleFacet(StrEnum):
 
 class DescriptorModel(BaseModel):
     description: str = Field(default="", title="Agent description",
-                             description="What this agent does. This determines how well an agent matches a request made by the user. If this is empty, the agent will not be matched to any request.",
+                             description="What this agent does. This determines how well an agent matches a request made by the user. An agent cannot be published with an empty description.",
                             max_length=5000)
 
 class SearchHistoryModel(BaseModel):
     convid: str = Field(..., title="Conversation id", description="Identifier of this conversation.")
-    title: str = Field(..., title="Title", description="The conversation's title. By default this is the first request in it.")
+    title: str = Field(..., title="Title", description="The conversation's title. By default this is the first request in it, cut to 200 characters at a word boundary.")
     lastExecuted: int | None = Field(..., title="Last executed", description="When the conversation was last run, in epoch milliseconds.", json_schema_extra={"format": "int64"})
     pinned: bool = Field(default=False, title="Pinned", description="Whether the user has pinned this conversation.")
 
@@ -146,7 +146,7 @@ class TextPartApi(BaseModel):
 class ImagePartApi(BaseModel):
     contentType: Literal["image"] = Field(default="image", title="Content type", description="Identifies this part as an image.")
     data: str = Field(..., title="Image data", description="The image, base64 encoded.")
-    mimeType: str = Field(default="", title="MIME type", description="The image's MIME type, such as image/png.")
+    mimeType: str = Field(..., min_length=1, title="MIME type", description="The image's MIME type, such as image/png.")
 
 type ContentPartApi = Annotated[TextPartApi | ImagePartApi, Field(discriminator="contentType")]
 
@@ -167,13 +167,14 @@ class FunctionArgModel(BaseModel):
         description=(
             "Type expression for JSON Schema generation. Supported: "
             "primitives (str, int, float, bool, null, any), "
-            "containers (list[T], dict[str,V]), and unions (T1 | T2). "
+            "containers (list[T], dict[str,V], dict[int,V]), and unions (T1 | T2). "
+            "A container cannot hold another container. "
             "Examples: str, int|null, list[str], dict[str, any], list[int|str]."
         ),
         pattern=TYPE_EXPR_PATTERN,
     )
     description: str = Field(default="", title="Description", description="Description of this argument, which is needed only when used in tool calling. Include all the constraints of this argument here for the LLM.")
-    required: bool = Field(default=True, title="Required", description="Whether the argument is required. This only tells the LLM; an argument that is not passed in is set to None.")
+    required: bool = Field(default=True, title="Required", description="Whether the argument is required. An argument that is not passed in is set to None. With structured output, a call that leaves out a required argument is retried and then fails.")
 
 class AgentFunctionModel(BaseModel):
     name: str = Field(..., title="Function name", description="The name the LLM uses to call this function.")
@@ -225,7 +226,6 @@ class ConnectStatus(StrEnum):
 
 class AuditEntryType(StrEnum):
     agentIndexed = "agentIndexed"
-    indexingSubmitted = "indexingSubmitted"
     indexingFailed = "indexingFailed"
     descriptorDeleted = "descriptorDeleted"
     tagUpdated = "tagUpdated"

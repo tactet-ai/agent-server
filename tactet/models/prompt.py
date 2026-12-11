@@ -23,7 +23,7 @@ class TextPart(AContentPart):
 
 class AContentMimePart(AContentPart):
     contentBase64: str = Field(..., title="Content", description="The part's bytes, base64 encoded.")
-    mimeType: str = Field(default="", title="MIME type", description="The content's MIME type, such as image/png.")
+    mimeType: str = Field(default="", title="MIME type", description="The content's MIME type, such as image/png. An image part without one is refused.")
 
 
 class ImagePart(AContentMimePart):
@@ -41,10 +41,10 @@ class ContentOutput(BaseModel):
 
 
 class ToolCall(BaseModel):
-    id: str | None = Field(default=None, description="The id the vendor gave this tool call. Gemini does not supply one.", title="Call id")
+    id: str | None = Field(default=None, description="The id of this tool call, from the vendor where it supplies one. For Gemini it is the tool's name, and for an Ollama structured output it is generated.", title="Call id")
     name: str = Field(..., title="Tool name", description="The tool the LLM asked to call.")
     args: dict[str, JsonValue] | str | None = Field(default=None, description="The arguments for the call. OpenAI sends these as a JSON string rather than an object.", title="Arguments")
-    status: Literal["none", "in_progress", "completed"] = Field(default="none", description="How far the call has got. OpenAI only.", title="Status")
+    status: Literal["none", "in_progress", "completed"] = Field(default="none", description="Set to 'completed' by the OpenAI and Ollama adapters. Nothing reads it.", title="Status")
     additionalFields: dict[str, JsonValue] | None = Field(default=None, title="Additional fields", description="Vendor fields carried through unchanged, so they can be sent back on the next call.")
 
 
@@ -68,12 +68,12 @@ class ToolResult(BaseModel):
     id: str = Field(..., title="Call id", description="The id of the tool call this answers.")
     name: str = Field(..., title="Tool name", description="The tool that was called.")
     result: dict[str, JsonValue] = Field(default_factory=dict, title="Result", description="What the tool returned. It must be JSON serializable to be sent to the LLM.")
-    isError: bool = Field(default=False, description="Whether the tool call failed. The failure is recoverable: adapters flag it to the LLM so it can correct itself.", title="Is error")
+    isError: bool = Field(default=False, description="Whether the tool call failed in a way the LLM may recover from. The result then holds the error text. The Anthropic adapter also marks the result as an error for the LLM.", title="Is error")
 
 
 class AMcpToolResult(BaseModel):
     contentType: Literal["text", "image", "audio", "URI", "resource"] = Field(default="text", title="Content type", description="What kind of content the MCP tool returned.")
-    content: str = Field(..., title="Content", description="The content the MCP tool returned.")
+    content: str = Field(..., title="Content", description="The text or base64 image the MCP tool returned. Audio and embedded resources are replaced by a note that they were omitted, and a resource link by its URI and description.")
     mimeType: str = Field(default="", title="MIME type", description="The content's MIME type, when it has one.")
 
 
@@ -96,7 +96,7 @@ class PromptModel(BaseModel):
 
 
 class McpToolModel(BaseModel):
-    name: str = Field(..., title="Tool name", description="The tool's name, as the MCP server reports it.")
+    name: str = Field(..., title="Tool name", description="The name the LLM calls the tool by: mcp_<MCP profile name>_<the tool's name on that server>.")
     description: str = Field(..., title="Description", description="What the tool does, as told to the LLM.")
     parameters: dict[str, JsonValue] = Field(..., title="Parameters", description="The tool's JSON Schema, as the MCP server reports it.")
 
@@ -110,17 +110,17 @@ class ToolChoiceModel(BaseModel):
 class LlmRequestModel(BaseModel):
     model: str = Field(default="", description="The model this call uses.", title="Model")
 
-    url: str = Field(default="", title="Server URL", description="The LLM server URL, after the profile's expressions are evaluated.")
+    url: str = Field(default="", title="Server URL", description="The LLM server URL, after the profile's expressions are evaluated, without its query string.")
     headers: dict[str, str] = Field(default_factory=dict, title="HTTP headers", description="The request headers, after the profile's expressions are evaluated.")
-    queryParams: dict[str, str] = Field(default_factory=dict, title="Query parameters", description="Query parameters")
+    queryParams: dict[str, str] = Field(default_factory=dict, title="Query parameters", description="The query parameters: those in the profile's URL, then the profile's queryParams, which win on a clash.")
 
-    additionalParams: dict[str, JsonValue] = Field(default_factory=dict, title="Additional parameters", description="Extra parameters from the profile, merged over what the adapter produces.")
+    additionalParams: dict[str, JsonValue] = Field(default_factory=dict, title="Additional parameters", description="Extra parameters from the profile, merged into what the adapter produces: objects are merged key by key, lists are appended, and other values replace.")
 
     retries: int = Field(
         default=0,
-        description="How many times to retry. A request is retried when the adapter sets should_retry (Gemini needs this, as some tool calls succeed on the second attempt), and after a timeout, a transport error, a 429 or a 5xx, with a short wait. Other errors are not retried.",
+        description="How many times to retry. A request is retried at once when the response is marked should_retry (a malformed function call from Gemini, or a structured output call that leaves out required arguments), and after a short wait following a timeout, a transport error, a 429 or a 5xx. Other errors are not retried.",
         ge=0, title="Retries")
-    maxTokens: int = Field(default=5000, title="Max tokens", description="The token ceiling for this call.")
+    maxTokens: int = Field(default=5000, title="Max tokens", description="The most tokens the LLM may return on this call.")
 
     prompt: PromptModel = Field(..., title="Prompt", description="The system prompt and the conversation to send.")
     mcpTools: list[McpToolModel] = Field(default_factory=list, title="MCP tools", description="The MCP tools offered to the LLM on this call.")
@@ -128,8 +128,7 @@ class LlmRequestModel(BaseModel):
     vendorTools: list[JsonValue] = Field(
         default_factory=list,
         description="Tools the LLM runs on its own side, such as web search.", title="Vendor tools")
-    toolChoice: ToolChoiceModel | None = Field(default=None, title="Tool choice", description="Whether the LLM must call a tool, and which one. Unset leaves the choice to the vendor.")
-    markdown: bool = Field(default=True, title="Markdown", description="Whether the answer is asked for as markdown.")
+    toolChoice: ToolChoiceModel | None = Field(default=None, title="Tool choice", description="Set to 'any' when the llm command asks for structured output and has functions or MCP tools. Otherwise unset, which leaves the choice to the vendor.")
 
 
 class LlmResponseModel(BaseModel):
@@ -144,4 +143,4 @@ class LlmResponseModel(BaseModel):
     failure_reason: str = Field(default="", title="Failure reason", description="Why the call failed, for the message shown to the developer.")
 
     isMaxTokens: bool = Field(default=False, title="Hit token limit", description="Whether the answer was cut short by the token limit.")
-    isFiltered: bool = Field(default=False, title="Filtered", description="Whether the vendor refused or filtered the answer.")
+    isFiltered: bool = Field(default=False, title="Filtered", description="Whether the vendor refused or filtered the answer. For Gemini it is also set for a malformed function call.")

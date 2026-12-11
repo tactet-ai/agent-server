@@ -40,8 +40,6 @@ def user_parts(val: Any, where: str) -> list[TextPart | ImagePart]:
         except ValidationError as e:
             raise ShowMessage(f"{at} is not a valid content part: {JsonValidator.error_text(e, item)}")
         if isinstance(part, ImagePartApi):
-            if not part.mimeType:
-                raise ShowMessage(f"{at} is an image part without a mimeType.")
             parts.append(ImagePart(contentBase64=part.data, mimeType=part.mimeType))
         elif part.text:
             parts.append(TextPart(text=part.text))

@@ -56,8 +56,6 @@ class AgentOutput(BaseModel):
             raise ShowMessage(f"A part of the '{CommandName.output}' command must have a contentType of "
                               f"'text' or 'image', with the text in 'text', or the base64 image in 'data' and its 'mimeType'. "
                               f"Got: {json.dumps(d, default=str)}")
-        if isinstance(part, ImagePartApi) and not part.mimeType:
-            raise ShowMessage(f"An image part of the '{CommandName.output}' command must have a mimeType.")
         if isinstance(part, TextPartApi):
             AgentOutput._add_str(parts, part.text)
         else:

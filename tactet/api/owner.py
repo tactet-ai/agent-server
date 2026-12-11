@@ -38,13 +38,13 @@ async def getPastInvoice(item: PastInvoiceModel, request: Request) -> InvoiceRes
 
 
 class AccountModel(BaseResponseModel):
-    accountName: str = Field(default="", description="Name of this account. The UI may show a previous name until the agent server is restarted.")
+    accountName: str = Field(default="", description="Name of this account.")
     billingEmail: str | None = Field(default=None, title="Billing email", description="Where invoices and billing notices for this account are sent.")
     accountContactEmail: str | None = Field(default=None, title="Account contact email", description="Who Tactet contacts about this account.")
     billingName: str | None = Field(default=None, title="Billing name", description="The name the payment provider knows this account by. Set when the account is registered and not changed here.")
     serviceLevel: ServiceLevel = Field(default=ServiceLevel.free, title="Service level", description="What this account is entitled to. It changes to paid through startPaidService and cannot be changed here.")
     billingStartAt: int | None = Field(default=None, title="Billing start", description="When this account began paying, in epoch milliseconds. Empty until the account moves to a paid plan.", json_schema_extra={"format": "int64"})
-    paidServiceAvailable: bool = Field(default=False, title="Paid service available", description="Whether this account can move to a paid plan now. When false, startPaidService is refused.")
+    paidServiceAvailable: bool = Field(default=False, title="Paid service available", description="Whether paid plans are offered now. When false, startPaidService is refused. It is also refused for an account that is already on a paid plan.")
     createdAt: int = Field(..., description="Account creation date in epoch milliseconds.", json_schema_extra={"format": "int64"})
 
 @owner_router.post("/getAccount", response_model=AccountModel,
@@ -57,7 +57,7 @@ async def getAccount(request: Request) -> AccountModel:
 
 
 class UpdateAccountModel(RequestModel):
-    accountName: str = Field(..., min_length=3, max_length=32, description="Name of this account. The UI may show a previous name until the agent server is restarted.")
+    accountName: str = Field(..., min_length=3, max_length=32, description="Name of this account. An agent server picks up a new name the next time it refreshes its configuration, without a restart.")
     billingEmail: EmailStr | None = Field(default=None, title="Billing email", description="Where invoices and billing notices for this account are sent. Left unchanged when omitted.")
     accountContactEmail: EmailStr | None = Field(default=None, title="Account contact email", description="Who Tactet contacts about this account. Left unchanged when omitted.")
 

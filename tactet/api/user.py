@@ -42,14 +42,14 @@ class UnpinnedConversationsResponseModel(BaseResponseModel):
 
 
 class ConversationElementModel(BaseModel):
-    request: str = Field(..., description="The request the user made.")
+    request: str = Field(..., description="The request the user made. A turn that answered the agent's questions repeats the request that led to them.")
     response: AgentOutput = Field(..., description="The response from the agent")
     resultCode: str = Field(..., description="How this turn ended: 'success' if the agent finished it, or 'ask' if the agent paused to ask the user for input. Those are the only two ways a turn is kept in a conversation.")
     respondedAt: int = Field(..., description="The time the agent responded in epoch milliseconds.", json_schema_extra={"format": "int64"})
 
 
 class GetConversationResponseModel(BaseResponseModel):
-    convid: str | None = Field(default=None, description="ID of this conversation. This must be sent back for further questions to the same agent.")
+    convid: str | None = Field(default=None, description="ID of this conversation. Send it back to continue the conversation.")
     conversation: list[ConversationElementModel] = Field(default_factory=list, description="List of conversation elements")
 
 
@@ -100,7 +100,7 @@ async def getUserProfile(request: Request) -> UserProfileResponseModel:
 
 @user_router.post("/getConversation", response_model=GetConversationResponseModel,
                   summary="Get a past conversation",
-                  description="Gets the state of a previous conversation. This is called when the user clicks on past search results.",
+                  description="Gets the turns of a past conversation, for when the user opens one from their list.",
                   )
 async def getConversation(item: ConversationRequestModel, request: Request) -> GetConversationResponseModel:
     stored = await RestCall.get_state(request, item.convid)
@@ -133,7 +133,7 @@ class GetUnpinnedConversationsModel(PagedRequestModel):
 
 @user_router.post("/getUnpinnedConversations", response_model=UnpinnedConversationsResponseModel,
                   summary="Get recent conversations",
-                  description="Gets this user's recent unpinned conversations, most recently used first. These expire after ninety days.")
+                  description="Gets this user's recent unpinned conversations, most recently used first. A conversation expires when it has not been used for the retention period of the account's plan.")
 async def getUnpinnedConversations(item: GetUnpinnedConversationsModel, request: Request) -> UnpinnedConversationsResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     rm = UnpinnedConversationsResponseModel.model_validate(ret)
@@ -148,7 +148,7 @@ class SetConversationTitleModel(RequestModel):
 
 @user_router.post("/setConversationTitle", response_model=BaseResponseModel,
                   summary="Rename a conversation",
-                  description="Sets the title shown for a conversation in the user's list. By default a conversation is titled with its first request.")
+                  description="Sets the title shown for a conversation in the user's list. By default a conversation is titled with the first 200 characters of its first request.")
 async def setConversationTitle(item: SetConversationTitleModel, request: Request) -> BaseResponseModel:
     encrypted = await Encryptor.encrypt_str(request, item.title)
     ret = await RestCall.passthrough(request, {"convid": item.convid, "title": encrypted})
@@ -174,7 +174,7 @@ class DeleteConversationModel(RequestModel):
 
 @user_router.post("/deleteConversation", response_model=BaseResponseModel,
                   summary="Delete a conversation",
-                  description="Deletes one of the user's own conversations, along with everything the agent saved in it. This cannot be undone.")
+                  description="Deletes one of the user's own conversations and its saved state. Memories the agent stored are kept. This cannot be undone.")
 async def deleteConversation(item: DeleteConversationModel, request: Request) -> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return BaseResponseModel.model_validate(ret)
@@ -184,7 +184,7 @@ class IntegrationTokenModel(BaseModel):
     tokenId: str = Field(..., title="Token id", description="Identifies this token, and is what revokeIntegrationToken takes.")
     name: str = Field(default="", title="Name", description="What the user called it when they created it, so they can tell one integration from another.")
     createdAt: int = Field(default=0, title="Created at", description="When the token was created, in epoch milliseconds.", json_schema_extra={"format": "int64"})
-    lastUsedAt: int = Field(default=0, title="Last used at", description="When the token was last used, in epoch milliseconds. Zero when it never has been.", json_schema_extra={"format": "int64"})
+    lastUsedAt: int = Field(default=0, title="Last used at", description="When the token was last used, in epoch milliseconds. Equal to createdAt when it never has been.", json_schema_extra={"format": "int64"})
     expiresAt: int | None = Field(default=None, title="Expires at", description="When the token stops working, in epoch milliseconds. Null when it does not expire.", json_schema_extra={"format": "int64"})
 
 

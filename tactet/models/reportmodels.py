@@ -39,8 +39,8 @@ class AgentPerformanceReportModel(BaseModel):
     end: int = Field(..., title="Window end", description="End of the reporting window, in epoch milliseconds.")
     trendInterval: TrendInterval = Field(..., title="Trend interval", description="Whether the trend buckets are hourly or daily. Windows of 48 hours or less are hourly.")
     bucketMs: int = Field(description="The length of each trend bucket, in milliseconds.", title="Bucket size")
-    agents: list[AgentPerformanceRow] = Field(..., title="Agents", description="One row per agent.")
-    trend: list[AgentPerformanceTrendBucket] = Field(default=[], title="Trend", description="Activity over the window, one entry per bucket.")
+    agents: list[AgentPerformanceRow] = Field(..., title="Agents", description="One row per agent that ran in the window.")
+    trend: list[AgentPerformanceTrendBucket] = Field(default=[], title="Trend", description="Activity over the window, one entry per bucket. A bucket with no executions is left out.")
 
 
 class AgentErrorsTrendBucket(BaseModel):
@@ -70,7 +70,7 @@ class AgentErrorsReportModel(BaseModel):
     bucketMs: int = Field(description="The length of each trend bucket, in milliseconds.", title="Bucket size")
     errorCount: int = Field(default=0, title="Errors", description="Total errors across every agent in the window.")
     agents: list[AgentErrorsRow] = Field(..., title="Agents", description="One row per agent that had at least one error. Open a row for that agent's error detail.")
-    trend: list[AgentErrorsTrendBucket] = Field(default=[], title="Trend", description="Errors over the window, one entry per bucket.")
+    trend: list[AgentErrorsTrendBucket] = Field(default=[], title="Trend", description="Errors over the window, one entry per bucket. A bucket with no errors is left out.")
 
 
 class AgentCostTrendBucket(BaseModel):
@@ -95,8 +95,8 @@ class AgentCostReportModel(BaseModel):
     end: int = Field(..., title="Window end", description="End of the reporting window, in epoch milliseconds.")
     trendInterval: TrendInterval = Field(..., title="Trend interval", description="Whether the trend buckets are hourly or daily. Windows of 48 hours or less are hourly.")
     bucketMs: int = Field(description="The length of each trend bucket, in milliseconds.", title="Bucket size")
-    agents: list[AgentCostRow] = Field(..., title="Agents", description="One row per agent.")
-    trend: list[AgentCostTrendBucket] = Field(default=[], title="Trend", description="Activity over the window, one entry per bucket.")
+    agents: list[AgentCostRow] = Field(..., title="Agents", description="One row per agent that ran in the window.")
+    trend: list[AgentCostTrendBucket] = Field(default=[], title="Trend", description="Activity over the window, one entry per bucket. A bucket with no executions is left out.")
 
 
 class UserUsageSortField(StrEnum):
@@ -136,8 +136,8 @@ class UserUsageReportModel(BaseModel):
     totalPages: int = Field(..., title="Total pages", description="The number of pages available.")
     trendInterval: TrendInterval = Field(..., title="Trend interval", description="Whether the trend buckets are hourly or daily. Windows of 48 hours or less are hourly.")
     bucketMs: int = Field(description="The length of each trend bucket, in milliseconds.", title="Bucket size")
-    users: list[UserUsageRow] = Field(..., title="Users", description="One row per user.")
-    trend: list[UserUsageTrendBucket] = Field(default=[], description="Activity over the window, one entry per bucket.", title="Trend")
+    users: list[UserUsageRow] = Field(..., title="Users", description="One row per user who ran an agent in the window. One page of them.")
+    trend: list[UserUsageTrendBucket] = Field(default=[], description="Activity over the window, one entry per bucket. A bucket with no executions is left out.", title="Trend")
 
 
 class ErrorMessageGroup(BaseModel):
@@ -156,7 +156,7 @@ class VersionErrorGroup(BaseModel):
     firstOccurredAt: int = Field(default=0, title="First occurred", description="When this error first occurred, in epoch milliseconds.")
     lastOccurredAt: int = Field(default=0, title="Last occurred", description="When this error last occurred, in epoch milliseconds.")
     distinctMessages: int = Field(default=0, description="Number of different error messages under this result code.", title="Distinct messages")
-    messages: list[ErrorMessageGroup] = Field(default=[], title="Messages", description="The error messages grouped under this result code.")
+    messages: list[ErrorMessageGroup] = Field(default=[], title="Messages", description="The error messages under this result code, most frequent first, at most 25. There is one entry per message and path, so the number of entries can differ from distinctMessages.")
 
 
 class AgentErrorVersionRow(BaseModel):
@@ -202,8 +202,8 @@ class AgentDetailReportModel(BaseModel):
     end: int = Field(..., title="Window end", description="End of the reporting window, in epoch milliseconds.")
     trendInterval: TrendInterval = Field(..., title="Trend interval", description="Whether the trend buckets are hourly or daily. Windows of 48 hours or less are hourly.")
     bucketMs: int = Field(description="The length of each trend bucket, in milliseconds.", title="Bucket size")
-    versions: list[AgentVersionDetailRow] = Field(..., title="Versions", description="One row per published version of the agent.")
-    trend: list[AgentDetailTrendBucket] = Field(default=[], description="Activity over the window, one entry per bucket.", title="Trend")
+    versions: list[AgentVersionDetailRow] = Field(..., title="Versions", description="One row per published version of the agent that ran in the window, newest first.")
+    trend: list[AgentDetailTrendBucket] = Field(default=[], description="Activity over the window, one entry per bucket. A bucket with no executions is left out.", title="Trend")
 
 
 class UserAgentUsageRow(BaseModel):
@@ -247,11 +247,11 @@ class UserDetailReportModel(BaseModel):
     successRate: float = Field(default=0, title="Success rate", description="Successful executions as a fraction of all executions.")
     totalLlmCost: float = Field(default=0, title="Total LLM cost", description="Total spend on LLM calls, in dollars.")
     averageDuration: int = Field(default=0, title="Average duration", description="Mean execution time, in milliseconds.")
-    activeDays: int = Field(default=0, description="Number of distinct days on which this user ran an agent.", title="Active days")
+    activeDays: int = Field(default=0, description="Number of distinct UTC days in the window on which this user ran an agent.", title="Active days")
     firstExecutedAt: int = Field(default=0, title="First executed", description="When the first execution happened, in epoch milliseconds.")
     lastExecutedAt: int = Field(default=0, title="Last executed", description="When the last execution happened, in epoch milliseconds.")
     agents: list[UserAgentUsageRow] = Field(default=[], title="Agents", description="One row per agent this user ran.")
-    trend: list[UsageTrendBucket] = Field(default=[], title="Trend", description="Activity over the window, one entry per bucket.")
+    trend: list[UsageTrendBucket] = Field(default=[], title="Trend", description="Activity over the window, one entry per bucket. A bucket with no executions is left out.")
     errors: list[UserErrorRow] = Field(default=[], title="Errors", description="Failures grouped by result code.")
 
 
@@ -272,7 +272,7 @@ class AgentCostVersionRow(BaseModel):
     maximumLlmCost: float = Field(default=0, title="Maximum LLM cost", description="The most any single execution spent, in dollars.")
     firstExecutedAt: int = Field(default=0, title="First executed", description="When the first execution happened, in epoch milliseconds.")
     lastExecutedAt: int = Field(default=0, title="Last executed", description="When the last execution happened, in epoch milliseconds.")
-    trend: list[CostTrendBucket] = Field(default=[], title="Trend", description="Cost over the window for this version, one entry per bucket.")
+    trend: list[CostTrendBucket] = Field(default=[], title="Trend", description="Cost over the window for this version, one entry per bucket. A bucket with no executions is left out.")
 
 
 class AgentCostDetailReportModel(BaseModel):
@@ -288,5 +288,5 @@ class AgentCostDetailReportModel(BaseModel):
     maximumLlmCost: float = Field(default=0, title="Maximum LLM cost", description="The most any single execution spent, in dollars.")
     firstExecutedAt: int = Field(default=0, title="First executed", description="When the first execution happened, in epoch milliseconds.")
     lastExecutedAt: int = Field(default=0, title="Last executed", description="When the last execution happened, in epoch milliseconds.")
-    trend: list[CostTrendBucket] = Field(default=[], title="Trend", description="Activity over the window, one entry per bucket.")
-    versions: list[AgentCostVersionRow] = Field(default=[], title="Versions", description="One row per published version of the agent.")
+    trend: list[CostTrendBucket] = Field(default=[], title="Trend", description="Activity over the window, one entry per bucket. A bucket with no executions is left out.")
+    versions: list[AgentCostVersionRow] = Field(default=[], title="Versions", description="One row per published version of the agent that ran in the window, newest first.")

@@ -49,7 +49,7 @@ class GetUserResponseModel(BaseResponseModel):
 
 
 class RotateLicenseResponseModel(BaseResponseModel):
-    license: str = Field(..., description="Returns the new license for the system. Old license would continue working for 24 hours or as configured in the system configuration.")
+    license: str = Field(..., description="The new license key. The old key keeps working until the oldLicenseExpiry given in the request.")
 
 
 class RotateEncryptionKeyResponseModel(BaseResponseModel):
@@ -64,11 +64,11 @@ class FrozenInfoResponseModel(BaseResponseModel):
 
 
 class GetLicenseResponseModel(BaseResponseModel):
-    license: str = Field(..., description="New/Current license key (last 4 characters).")
+    license: str = Field(..., description="Current license key, masked: four asterisks followed by its last 4 characters.")
     licenseCreatedAt: int = Field(..., description="New/Current license created time.")
     licenseCreatedByEmail: str | None = Field(default=None, description="Email of the user that created the current license.")
     licenseCreatedByName: str | None = Field(default=None, description="Name of the user that created the current license.")
-    oldLicense: str | None = Field(default=None, description="Old license key, if not expired (last 4 characters).")
+    oldLicense: str | None = Field(default=None, description="Old license key, if not expired, masked: four asterisks followed by its last 4 characters.")
     oldLicenseCreatedByEmail: str | None = Field(default=None, description="Email of the user that created the old license.")
     oldLicenseCreatedByName: str | None = Field(default=None, description="Name of the user that created the old license.")
     oldLicenseExpiry: int | None = Field(default=None, description="Expiration time in epoch milliseconds of the old license key if it has not expired.")
@@ -84,11 +84,11 @@ async def getLicenseInfo(item: EmptyRequestModel, request: Request)-> GetLicense
     return GetLicenseResponseModel.model_validate(ret)
 
 class RotateLicenseModel(RequestModel):
-    oldLicenseExpiry: int = Field(..., description="Time at which the old license key expires, in epoch milliseconds. Until this time, both the old and new license keys will work. After this time, only the new license will work. Servers need to be restarted with the new license, before this time.")
+    oldLicenseExpiry: int = Field(..., description="Time at which the old license key expires, in epoch milliseconds. Until this time, both the old and new license keys will work. After this time, only the new license will work. Servers need to be restarted with the new license, before this time. It must be between 15 minutes and 31 days from now.")
 
 @admin_router.post("/rotateLicense", response_model=RotateLicenseResponseModel,
                    summary="Change license key",
-                   description="This call is used to periodically rotate the license key of the system. The old license will still stay active until the time specified here. The servers must be restarted within this duration, with the new license key.",
+                   description="This call is used to periodically rotate the license key of the system. The old license will still stay active until the time specified here. The servers must be restarted within this duration, with the new license key. Refused while the old key of an earlier rotation has not yet expired.",
                    )
 async def rotateLicense(item: RotateLicenseModel, request: Request)-> RotateLicenseResponseModel:
     ret = await RestCall.passthrough(request,  item.model_dump())
@@ -103,7 +103,7 @@ async def cancelRotateLicense(item: EmptyRequestModel, request: Request)-> BaseR
 
 @admin_router.post("/rotateEncryptionKey", response_model=RotateEncryptionKeyResponseModel,
                    summary="Rotate the encryption key",
-                   description="Rotates the account's encryption key. New data is encrypted with the new key, while data encrypted with earlier keys stays readable. Agent servers keep using the previous key until they are restarted. The key can be rotated at most once every 90 days.")
+                   description="Rotates the account's encryption key. New data is encrypted with the new key, while data encrypted with earlier keys stays readable. Agent servers keep using the previous key until they are restarted. The key can be rotated at most once every 90 days. Refused while the account is frozen.")
 async def rotateEncryptionKey(item: EmptyRequestModel, request: Request)-> RotateEncryptionKeyResponseModel:
     ret = await RestCall.passthrough(request,  item.model_dump())
     return RotateEncryptionKeyResponseModel.model_validate(ret)
@@ -119,7 +119,7 @@ class AddUsersResponseModel(BaseResponseModel):
 
 
 @admin_router.post("/addUsers", response_model=AddUsersResponseModel,
-                   summary="Add users", description="Adds a list of users to the system with the role provided.")
+                   summary="Add users", description="Adds up to 25 users with the role and groups given. All are added or none: if any address is rejected, nothing is added. Only an owner can add an owner.")
 async def addUsers(item: AddUsersModel, request: Request)-> AddUsersResponseModel:
     ret = await RestCall.passthrough(request,  item.model_dump())
     return AddUsersResponseModel.model_validate(ret)
@@ -128,7 +128,7 @@ class GetUsersModel(PagedRequestModel):
     limit: int = Field(default=10, ge=1, le=5000, description="The maximum number of results to return.")
     roleFacet: UserRoleFacet = UserRoleFacet.all
 
-@admin_router.post("/getUsers", response_model=GetUsersResponseModel, summary="Get users", description="This call fetches all the users in the system.")
+@admin_router.post("/getUsers", response_model=GetUsersResponseModel, summary="Get users", description="Fetches a page of the people in the account, optionally only those holding one role. Service accounts are not included; getServiceAccounts lists them.")
 async def getUsers(item: GetUsersModel, request: Request)-> GetUsersResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return GetUsersResponseModel.model_validate(ret)
@@ -147,7 +147,7 @@ class DeleteUsersModel(RequestModel):
     emails: list[EmailStr] = Field(..., min_length=1, max_length=25, description="Emails of the users to delete, up to 25 at a time.")
 
 
-@admin_router.post("/deleteUsers", response_model=BaseResponseModel, summary="Delete users", description="Deletes users from the system. Once deleted, a user cannot be recovered. Users with a role of owner can be deleted only by another owner.")
+@admin_router.post("/deleteUsers", response_model=BaseResponseModel, summary="Delete users", description="Deletes users from the system. Once deleted, a user cannot be recovered. Users with a role of owner can be deleted only by another owner. Nobody can delete themselves. If any address is unknown, nothing is deleted.")
 async def deleteUsers(item: DeleteUsersModel, request: Request)-> BaseResponseModel:
     ret = await RestCall.passthrough(request,  item.model_dump())
     return BaseResponseModel.model_validate(ret)
@@ -157,7 +157,7 @@ class UpdateRoleModel(RequestModel):
     role: UserRole
 
 
-@admin_router.post("/updateRole", response_model=BaseResponseModel, summary="Modify a user's role", description="Modifies a user's role. Users can run searches and execute agents. Developers can draft and publish agents and descriptors. Development leads (devlead) can also save and delete profiles and change the system settings. Administrators can also add and manage users and groups. Owners can access billing information. Each role is a superset of the one below it. Only owners can assign the role of an owner to a user.")
+@admin_router.post("/updateRole", response_model=BaseResponseModel, summary="Modify a user's role", description="Modifies the role of up to 25 users. Users can run searches and execute agents. Developers can also draft and publish agents. Development leads (devlead) can also save and delete profiles and change the system settings, except the sign-in settings. Administrators can also change the sign-in settings, manage users, service accounts and groups, rotate keys and freeze the account. Owners can also manage the account and billing. Each role is a superset of the one below it. Only an owner can assign the owner role or change the role of an owner, and nobody can change their own role.")
 async def updateRole(item: UpdateRoleModel, request: Request)-> BaseResponseModel:
     ret = await RestCall.passthrough(request,  item.model_dump())
     return BaseResponseModel.model_validate(ret)
@@ -244,7 +244,7 @@ async def deleteServiceAccount(item: ServiceAccountEmailModel, request: Request)
 
 
 class GroupsResponseModel(BaseResponseModel):
-    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="Every group defined on the account, ordered by name. '*' is never one of them: it is the wildcard that means everyone, not a group that can be managed here.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="Every group defined on the account, in the order they were created. '*' is never one of them: it is the wildcard that means everyone, not a group that can be managed here.")
 
 
 class CreateGroupsModel(RequestModel):
@@ -257,7 +257,7 @@ class RenameGroupModel(RequestModel):
 
 
 class DeleteGroupModel(RequestModel):
-    name: GroupName = Field(..., title="Name", description="The group to delete. It is removed from every user, agent and profile that was in it.")
+    name: GroupName = Field(..., title="Name", description="The group to delete. Refused while a user, service account, agent or profile is in it.")
 
 
 class UpdateUserGroupsModel(RequestModel):
@@ -266,7 +266,7 @@ class UpdateUserGroupsModel(RequestModel):
 
 
 @admin_router.post("/getGroups", response_model=GroupsResponseModel, summary="Get the account's groups",
-                   description="Lists every group defined on the account. Groups control who can find and run an agent and who can use a profile.")
+                   description="Lists every group defined on the account. Groups control which agents an end user can find and run. The groups of a profile limit which groups an agent that uses it can be opened to. Developers and above are not limited by groups.")
 async def getGroups(item: EmptyRequestModel, request: Request) -> GroupsResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return GroupsResponseModel.model_validate(ret)
@@ -287,7 +287,7 @@ async def renameGroup(item: RenameGroupModel, request: Request) -> GroupsRespons
 
 
 @admin_router.post("/deleteGroup", response_model=GroupsResponseModel, summary="Delete a group",
-                   description="Deletes a group and removes it from every user, agent and profile that was in it, then returns the full list.")
+                   description="Deletes a group that nothing uses, then returns the full list. A group that a user, service account, agent or profile is in is refused.")
 async def deleteGroup(item: DeleteGroupModel, request: Request) -> GroupsResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return GroupsResponseModel.model_validate(ret)
@@ -300,7 +300,7 @@ async def updateUserGroups(item: UpdateUserGroupsModel, request: Request) -> Bas
     return BaseResponseModel.model_validate(ret)
 
 @admin_router.post("/freeze", response_model=BaseResponseModel, summary="Freeze system",
-                   description="This call can be made to stop any changes to agents or descriptors in the system. No new agents can be published either. Developers can still create draft agents and run them.")
+                   description="Freezes the account. A freeze stops every change to agents and configuration: drafts, publishing, profiles and settings.")
 async def freeze(item: EmptyRequestModel, request: Request)-> BaseResponseModel:
     ret = await RestCall.passthrough(request,  item.model_dump())
     return BaseResponseModel.model_validate(ret)
@@ -328,10 +328,9 @@ class ConfigPartResponseModel(BaseResponseModel):
     configVersion: int
     lastUpdatedByName: str
     lastUpdatedByEmail: str
-    configError: str | None = None
 
 
-@admin_router.post("/getSystemConfigPart", response_model=ConfigPartResponseModel, summary="Get a configuration", description="Gets one of the configurations. See the documentation for more details.")
+@admin_router.post("/getSystemConfigPart", response_model=ConfigPartResponseModel, summary="Get a configuration", description="Gets one of the system configurations. The sign-in settings need the administrator role.")
 async def getSystemConfigPart(item: ConfigPartRequestModel, request: Request)-> ConfigPartResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return ConfigPartResponseModel.model_validate(ret)
@@ -352,7 +351,7 @@ class AgentConfigPartResponseModel(BaseResponseModel):
     configParts: list[AgentConfigPartRowModel]
 
 
-@admin_router.post("/getAgentConfigPart", response_model=AgentConfigPartResponseModel, summary="Get a collection configuration", description="Gets one of the configurations. See the documentation for more details.")
+@admin_router.post("/getAgentConfigPart", response_model=AgentConfigPartResponseModel, summary="Get the profiles of one kind", description="Lists every profile of one kind (llm, api, mcp or db), each with its groups and the agents that use it.")
 async def getAgentConfigPart(item: AgentConfigPartRequestModel, request: Request)-> AgentConfigPartResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return AgentConfigPartResponseModel.model_validate(ret)
@@ -500,12 +499,12 @@ def _validate_secrets_update(model: BaseModel):
 class UpsertAgentConfigPartModel(RequestModel):
     configValue: AgentConfigModelUnion
     configVersion: int
-    groups: list[GroupName] | None = Field(default=None, title="Groups", description="The groups this profile is open to. '*' means everyone. Omit to leave unchanged.")
+    groups: list[GroupName] | None = Field(default=None, title="Groups", description="The groups this profile is open to. '*' means everyone. Omit to leave unchanged; a new profile is then open to everyone. A group cannot be removed while an agent in that group uses the profile.")
 
 class UpsertAgentConfigPartResponseModel(BaseResponseModel):
     configVersion: int
 
-@admin_router.post("/upsertAgentConfigPart", response_model=UpsertAgentConfigPartResponseModel, summary="Add or update a collection config object", description="Add or update one of the objects in a collection configuration. See the documentation for more details.")
+@admin_router.post("/upsertAgentConfigPart", response_model=UpsertAgentConfigPartResponseModel, summary="Add or update a profile", description="Adds a profile or updates an existing one. Needs the development lead role or above. Refused while the account is frozen.")
 async def upsertAgentConfigPart(item: UpsertAgentConfigPartModel, request: Request)-> UpsertAgentConfigPartResponseModel:
     try:
         await Hooks.validate_config(item.configValue.type, lambda: {"profile": item.configValue.model_dump(mode="json")})
@@ -522,7 +521,7 @@ class DeleteAgentConfigPartModel(RequestModel):
     name: str
     configVersion: int
 
-@admin_router.post("/deleteAgentConfigPart", response_model=BaseResponseModel, summary="Delete a collection config object", description="Deletes one of the elements in a collection configuration. See the documentation for more details.")
+@admin_router.post("/deleteAgentConfigPart", response_model=BaseResponseModel, summary="Delete a profile", description="Deletes a profile. Refused while any agent uses it, and while the account is frozen. Needs the development lead role or above.")
 async def deleteAgentConfigPart(item: DeleteAgentConfigPartModel, request: Request)-> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return BaseResponseModel.model_validate(ret)
