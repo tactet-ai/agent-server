@@ -118,13 +118,14 @@ async def _exec_agent_internal(item: ExecuteAgentModel, request: Request, iter1:
         if convid:
             state, start_agent_response = await asyncio.gather(
                 RestCall.get_state(request, convid),
-                        RestCall.passthrough_method(request, "startAgentExec",{ "isNewConv": False}))
+                        RestCall.passthrough_method(request, "startAgentExec",
+                                                    {"isNewConv": False, "agentName": agent_name}))
             if not state:
                 raise UnknownConversation("This conversation has expired. Please start a new one.")
         else:
             state = None
             start_agent_response = await RestCall.passthrough_method(request, "startAgentExec",
-                                                                { "isNewConv": True})
+                                                                {"isNewConv": True, "agentName": agent_name})
         srm = ExecStartResponseModel.model_validate(start_agent_response)
         if not srm.convid:
             srm.convid = convid

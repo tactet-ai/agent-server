@@ -89,12 +89,14 @@ class ServiceLevel(StrEnum):
 class UserRole(StrEnum):
     user = auto()
     developer = auto()
+    devlead = auto()
     admin = auto()
     owner = auto()
 
 class UserRoleFacet(StrEnum):
     user = auto()
     developer = auto()
+    devlead = auto()
     admin = auto()
     owner = auto()
     all = auto()
@@ -227,6 +229,7 @@ class AuditEntryType(StrEnum):
     indexingFailed = "indexingFailed"
     descriptorDeleted = "descriptorDeleted"
     tagUpdated = "tagUpdated"
+    groupsUpdated = "groupsUpdated"
     failedSignIns = "failedSignIns"
     titleUpdated = "titleUpdated"
     budgetUpdated = "budgetUpdated"

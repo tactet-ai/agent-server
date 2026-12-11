@@ -319,6 +319,12 @@ class SsoProvisioning(StrEnum):
     createUser = "createUser"   # create them with the 'user' role
 
 
+class SsoGroups(StrEnum):
+    off = auto()
+    matchingOnly = "matchingOnly"
+    autoCreate = "autoCreate"
+
+
 class OidcAuthModel(BaseModel):
     method: Literal[AuthMethod.oidc] = Field(default=AuthMethod.oidc, title="Sign-in method", description="Identifies which sign-in method this is.")
     issuer: str = Field(..., title="Issuer", description="The provider's issuer URL, such as https://login.example.com. Its configuration is read from there, and it is what the 'iss' claim must match.", max_length=500)
@@ -330,6 +336,8 @@ class OidcAuthModel(BaseModel):
     emailClaim: str = Field(default="email", title="Email claim", description="Which claim in the token holds the email address.", max_length=100)
     nameClaim: str = Field(default="name", title="Name claim", description="Which claim in the token holds the person's name.", max_length=100)
     provisioning: SsoProvisioning = Field(default=SsoProvisioning.reject, title="Unknown users", description="What to do when somebody signs in and has no account here.")
+    groupsFromProvider: SsoGroups = Field(default=SsoGroups.matchingOnly, title="Groups from the provider", description="What to do with the groups the provider sends for a person. Off: ignore them, and administrators set each person's groups here. Matching only: the person gets the provider's groups that are already on this account's list of groups. Auto create: every group the provider sends is added to this account's list and given to the person. With the last two, a person's groups are replaced at every sign-in, whenever the provider sends a list.")
+    groupsClaim: str = Field(default="groups", title="Groups claim", description="Which claim in the token holds the person's groups, as a list of names.", max_length=100)
     allowedEmailDomains: list[str] = Field(default_factory=list, title="Allowed email domains", description="Only addresses in these domains may sign in. Leave it empty to allow any address the provider vouches for.", max_length=20)
 
     @model_validator(mode="after")

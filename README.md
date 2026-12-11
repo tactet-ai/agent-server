@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://tactet.com">
-    <img src="https://tactet.com/images/og15.png" alt="Tactet - A platform for focused AI agents" width="600">
+    <img src="https://tactet.com/images/og16.png" alt="Tactet - A complete platform for focused AI agents" width="600">
   </a>
 </p>
 

@@ -130,6 +130,8 @@ AgentTag = Annotated[str, Field(min_length=1, max_length=16, pattern=rf"^{_tagBo
 SearchRequest = Annotated[str, Field(min_length=8, max_length=1000)]
 
 MAX_SEARCH_RESULTS = 3
+MAX_GROUP_NAME_LENGTH = 256
+GroupName = Annotated[str, Field(min_length=1, max_length=MAX_GROUP_NAME_LENGTH)]
 SearchResultCount = Annotated[int, Field(ge=1, le=MAX_SEARCH_RESULTS)]
 
 

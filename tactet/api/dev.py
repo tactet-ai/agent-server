@@ -24,7 +24,7 @@ from tactet.execution.runref import RunRef
 from tactet.execution.runtime import Runtime, RuntimeState
 from tactet.execution.secretsmanager import SecretsManager
 from tactet.execution.streamiter import StreamIter, StreamDraftReturn
-from tactet.models.configtypes import AgentName, AgentTag, AgentMaxTime, AgentMaxCost, SafeName
+from tactet.models.configtypes import AgentName, AgentTag, AgentMaxTime, AgentMaxCost, SafeName, GroupName
 from tactet.models.promptmodels import AgentPromptModel
 from tactet.models.apimodels import AgentTitle, BaseResponseModel, \
     DraftResponseModel, EmptyRequestModel, PagedRequestModel, ReportWindow, RequestModel, DocsQuestion, \
@@ -99,6 +99,7 @@ class AgentItemModel(BaseModel):
     agentName: str = Field(..., title="Name", description="Name of the agent.")
     agentTitle: str = Field(..., title="Title", description="Title of the agent.")
     agentTag: str = Field(..., title="Agent tag", description="Agent tag used to filter searches.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups allowed to find and run this agent. ['*'] means it is open to everyone.")
     agentVersion: int = Field(..., title="Last updated at", description="Last time the agent definition was updated in epoch milliseconds.", json_schema_extra={"format": "int64"})
     lastUpdatedByEmail: str = Field(..., title="Email", description="Email of the user who last updated the agent definition.")
     lastUpdatedByName: str = Field(..., title="Last updated by", description="Name of the user who last updated the agent definition.")
@@ -114,6 +115,7 @@ class AgentResponseModel(BaseResponseModel):
     agentName: str = Field(..., description="Name of the agent")
     agentTitle: str = Field(..., description="Title of the agent.")
     agentTag: str = Field(..., title="Agent tag", description="Agent tag used to filter searches.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups allowed to find and run this agent. ['*'] means it is open to everyone.")
     agentDefinition: AgentType = Field(..., description="Agent definition in JSON.")
     agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, title="Prompts", description="The agent's prompts, by name. They are not versioned: a past version is returned without them.")
     hasPastVersions: bool = Field(..., description="Whether this agent has past versions in the last three months.")
@@ -173,6 +175,7 @@ class SaveDraftNewModel(RequestModel):
     draftName: AgentName | None = Field(default=None, description="Name the agent will take when published. Omit to leave unchanged.")
     agentTitle: AgentTitle | None = Field(default=None, description="Omit to leave unchanged.")
     agentTag: AgentTag | None = Field(default=None, description="Omit to leave unchanged.")
+    groups: list[GroupName] | None = Field(default=None, description="The groups the published agent will be open to. '*' means everyone. Omit to leave unchanged; an empty list lets validation fill it with the groups the draft's profiles share.")
     agentDefinition: _AgentDefinition | None = Field(default=None, description="Omit to leave unchanged.")
     validationRequest: str | None = Field(default=None, max_length=2000, description="Omit to leave unchanged.")
     usedProfiles: dict[str, list[str]] | None = Field(default=None, description="The configuration profiles this draft would use, as profile type to names. It is a hint for writing the agent, and can go out of date as the draft is edited. Omit to leave unchanged.")
@@ -193,6 +196,7 @@ async def saveDraftNew(item: SaveDraftNewModel, request: Request) -> BaseRespons
 class SaveDraftAgentModel(RequestModel):
     draftid: str = Field(..., description="Draft to update. For a draft of an existing agent this is the agent name.")
     agentTitle: AgentTitle | None = Field(default=None, description="Omit to leave unchanged.")
+    groups: list[GroupName] | None = Field(default=None, description="The groups the published agent will be open to. '*' means everyone. Omit to leave unchanged; an empty list lets validation fill it with the groups the draft's profiles share.")
     agentDefinition: _AgentDefinition | None = Field(default=None, description="Omit to leave unchanged.")
     validationRequest: str | None = Field(default=None, max_length=2000, description="Omit to leave unchanged.")
     usedProfiles: dict[str, list[str]] | None = Field(default=None, description="The configuration profiles this draft would use, as profile type to names. It is a hint for writing the agent, and can go out of date as the draft is edited. Omit to leave unchanged.")
@@ -252,7 +256,7 @@ class PublishDraftModel(DraftidModel):
 class PublishDraftResponseModel(BaseResponseModel):
     isIndexed: bool = Field(default=False, description="Whether the published agent is currently in the search index.")
     didMetaChange: bool = Field(default=False, description="True when the publish was refused because the agent's title, run limits or prompts were changed after the draft was made from it. Publish again with overwrite to replace them with the draft's.")
-    metaFieldsChanged: list[str] = Field(default_factory=list, description="With didMetaChange, the fields that differ between the draft and the agent: agentTitle, maxTime, maxCost, and agentPrompts.<name> for each prompt.")
+    metaFieldsChanged: list[str] = Field(default_factory=list, description="With didMetaChange, the fields that differ between the draft and the agent: agentTitle, maxTime, maxCost, groups, and agentPrompts.<name> for each prompt.")
 
 
 @dev_router.post("/publishDraft", response_model=PublishDraftResponseModel, summary="Publish a draft agent", description="This publishes the draft agent to the system. It returns success false with didMetaChange when the agent's title, run limits or prompts were changed after the draft was made and overwrite is off.")
@@ -372,6 +376,17 @@ async def updateTag(item: UpdateTagModel, request: Request) -> BaseResponseModel
     return BaseResponseModel.model_validate(ret)
 
 
+class UpdateAgentGroupsModel(RequestModel):
+    agentName: AgentName = Field(..., description="Agent whose groups are being changed.")
+    groups: list[GroupName] = Field(..., min_length=1, description="The groups allowed to find and run the agent, replacing the ones it has. ['*'] opens it to everyone. Each must be a group that every profile the agent uses is open to.")
+
+
+@dev_router.post("/updateAgentGroups", response_model=BaseResponseModel, summary="Update an agent's groups", description="Changes the groups of one published agent, without publishing it again. The groups decide who can find and run the agent.")
+async def updateAgentGroups(item: UpdateAgentGroupsModel, request: Request) -> BaseResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return BaseResponseModel.model_validate(ret)
+
+
 @dev_router.post("/deleteAgent", response_model=BaseResponseModel, summary="Delete an agent", description="Deletes an agent from the system. This can be done only after removing the agent from the search index.")
 async def deleteAgent(item: AgentNameModel, request: Request) -> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
@@ -485,10 +500,11 @@ async def getApiConnectionPoolNames(item: EmptyRequestModel, request: Request) -
 class ProfileInfoModel(BaseModel):
     name: str = Field(..., description="The name the profile is referred to by in agents and other configuration.")
     doc: str = Field(..., description="Free-text notes describing what the profile is for.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups this profile is open to. ['*'] means it is open to everyone.")
 
 
 class ProfilesResponseModel(BaseResponseModel):
-    profiles: dict[str, list[ProfileInfoModel]] = Field(default_factory=dict, description="The configured profiles, grouped by type: llm, api, mcp and db. Each entry carries the profile's name and its documentation.")
+    profiles: dict[str, list[ProfileInfoModel]] = Field(default_factory=dict, description="The configured profiles, grouped by type: llm, api, mcp and db. Each entry carries the profile's name, its documentation and the groups it is open to.")
 
 
 @dev_router.post("/getProfiles", response_model=ProfilesResponseModel, summary="Get the configured profiles", description="Gets every configured profile, grouped by type (llm, api, mcp, db), each with its name and documentation. A profile that reads a secret this agent server cannot find is left out. Useful when writing agents that reference profiles.")

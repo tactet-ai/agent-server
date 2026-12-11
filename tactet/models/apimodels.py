@@ -11,6 +11,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from tactet.common.exceptions import ShowMessage
 from tactet.execution.agent_state import AgentOutput
+from tactet.models.configtypes import GroupName
 from tactet.models.promptmodels import AgentPromptModel
 from tactet.models.schemaobjects import AgentType, AskInputsModel, ValidationResult
 
@@ -81,6 +82,7 @@ class DraftResponseModel(BaseResponseModel):
     draftName: str = Field(default="", description="Name the agent will take when this draft is published. Empty on a new draft until the developer names it; on a draft of an existing agent this is that agent's name.", title="Draft name")
     agentTitle: str = Field(default="", description="The title the agent will have when this draft is published.", title="Agent title")
     agentTag: str = Field(default="", title="Agent tag", description="Agent tag used to filter searches.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups the published agent will be open to. '*' means everyone. Empty until set or until validation fills it with the groups the draft's profiles share.")
     draftUpdatedAt: int = Field(default=0, description="Last time the draft was updated in epoch milliseconds.", json_schema_extra={"format": "int64"}, title="Updated at")
     agentDefinition: AgentType | None = Field(default=None, description="The agent definition, as JSON.", title="Agent definition")
     agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, description="The prompts the agent will have when this draft is published, by name.", title="Prompts")

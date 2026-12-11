@@ -4,7 +4,7 @@
 # See the LICENSE.md file and https://tactet.com/legal/license.html.
 
 from inspect import signature
-from typing import Any, cast
+from typing import Annotated, Any, cast
 from collections.abc import Awaitable
 
 from fastapi import APIRouter, Request
@@ -18,7 +18,7 @@ from tactet.execution.encryptor import Encryptor
 from tactet.execution.hooks import Hooks
 from tactet.execution.runtime import Runtime
 from tactet.models.apimodels import ErrorResponseModel, BaseResponseModel, EmptyRequestModel, PagedRequestModel, RequestModel
-from tactet.models.configtypes import SystemConfigPart, AgentConfigPart, ServiceAccountName
+from tactet.models.configtypes import SystemConfigPart, AgentConfigPart, ServiceAccountName, GroupName
 from tactet.models.schemaobjects import UserRole, UserRoleFacet
 from tactet.models.systemconfig import SecretSource, AgentSecretsModel, \
     EncryptionModel, EncryptionSource, SystemConfigModelUnion, AgentConfigModelUnion, \
@@ -31,6 +31,7 @@ class UserItemModel(BaseModel):
     email: EmailStr = Field(..., description="Email of the user.")
     userName: str = Field(..., description="Full name of this user or what the user prefers others to see them as")
     role: UserRole = Field(..., description="This user's role, which determines the actions that the user can execute in the system.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups this user is in. '*' means every group. Empty means none.")
 
 
 class UserModel(UserItemModel):
@@ -110,6 +111,7 @@ async def rotateEncryptionKey(item: EmptyRequestModel, request: Request)-> Rotat
 class AddUsersModel(RequestModel):
     emails: list[EmailStr] = Field(..., min_length=1, max_length=25, title="Emails", description="Emails of users to add to the system.")
     role: UserRole
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="Groups to place the added users in. '*' means every group. Empty adds them with no groups.")
     sendEmail: bool = Field(default=True, title="Send email", description="Whether to email an invitation to each added user. When false, the users are added but no email is sent to them.")
 
 class AddUsersResponseModel(BaseResponseModel):
@@ -155,7 +157,7 @@ class UpdateRoleModel(RequestModel):
     role: UserRole
 
 
-@admin_router.post("/updateRole", response_model=BaseResponseModel, summary="Modify a user's role", description="Modifies a user's role. Users can run searches and execute agents. Developers can draft and publish agents and descriptors. They can also change the environment configuration. Administrators can add users and change the system configuration. Owners can access billing information. Each role is a superset of the one below it. Only owners can assign the role of an owner to a user.")
+@admin_router.post("/updateRole", response_model=BaseResponseModel, summary="Modify a user's role", description="Modifies a user's role. Users can run searches and execute agents. Developers can draft and publish agents and descriptors. Development leads (devlead) can also save and delete profiles and change the system settings. Administrators can also add and manage users and groups. Owners can access billing information. Each role is a superset of the one below it. Only owners can assign the role of an owner to a user.")
 async def updateRole(item: UpdateRoleModel, request: Request)-> BaseResponseModel:
     ret = await RestCall.passthrough(request,  item.model_dump())
     return BaseResponseModel.model_validate(ret)
@@ -165,6 +167,7 @@ class ServiceAccountItemModel(BaseModel):
     userName: str = Field(..., description="Name of the service account. This is what identifies it to an administrator, and it is unique within this account.")
     email: str = Field(..., description="Address that identifies this service account. Unless one was given when it was created, this is '<name>@service', which deliberately receives no mail.")
     role: UserRole = Field(..., description="This service account's role, which determines what it can do.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups this service account is in. '*' means every group. Empty means none.")
 
 
 class GetServiceAccountsResponseModel(BaseResponseModel):
@@ -175,12 +178,14 @@ class CreateServiceAccountModel(RequestModel):
     name: ServiceAccountName = Field(..., description="Name for the service account: letters and digits, with '_', '-' or '.' between them, starting and ending with a letter or a digit.")
     role: UserRole = Field(..., description="Role the service account acts with. Any role except owner.")
     email: EmailStr | None = Field(default=None, description="Address for the service account. Leave it out to use '<name>@service', which receives no mail.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="Groups to place the service account in. '*' means every group. Empty creates it with no groups.")
 
 
 class CreateServiceAccountResponseModel(BaseResponseModel):
     email: str = Field(default="", description="Address that identifies the new service account.")
     userName: str = Field(default="", description="Name of the new service account.")
     role: UserRole | None = Field(default=None, description="Role the service account acts with.")
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups the new service account is in. '*' means every group. Empty means none.")
     token: str = Field(default="", description="The service key, which the program uses to authenticate. It is returned once and is stored nowhere, so keep it. Rotate the key to get another.")
     tokenType: str = Field(default="", description="Type of the key. Typically its value is 'Bearer'.")
 
@@ -237,6 +242,63 @@ async def deleteServiceAccount(item: ServiceAccountEmailModel, request: Request)
     ret = await RestCall.passthrough(request, item.model_dump())
     return BaseResponseModel.model_validate(ret)
 
+
+class GroupsResponseModel(BaseResponseModel):
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="Every group defined on the account, ordered by name. '*' is never one of them: it is the wildcard that means everyone, not a group that can be managed here.")
+
+
+class CreateGroupsModel(RequestModel):
+    groups: list[GroupName] = Field(..., min_length=1, max_length=100, title="Groups", description="Names of the groups to add to the account. Groups that already exist are left as they are.")
+
+
+class RenameGroupModel(RequestModel):
+    name: GroupName = Field(..., title="Name", description="The group to rename.")
+    newName: GroupName = Field(..., title="New name", description="The name to give it.")
+
+
+class DeleteGroupModel(RequestModel):
+    name: GroupName = Field(..., title="Name", description="The group to delete. It is removed from every user, agent and profile that was in it.")
+
+
+class UpdateUserGroupsModel(RequestModel):
+    emails: list[Annotated[str, Field(min_length=1, max_length=320)]] = Field(..., min_length=1, max_length=25, title="Emails", description="Addresses of the users or service accounts whose groups are being set. A service account's address is not an ordinary email, so these are plain strings.")
+    groups: list[GroupName] = Field(..., title="Groups", description="The groups to give each of them, replacing whatever they had. '*' means every group. An empty list clears their groups.")
+
+
+@admin_router.post("/getGroups", response_model=GroupsResponseModel, summary="Get the account's groups",
+                   description="Lists every group defined on the account. Groups control who can find and run an agent and who can use a profile.")
+async def getGroups(item: EmptyRequestModel, request: Request) -> GroupsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return GroupsResponseModel.model_validate(ret)
+
+
+@admin_router.post("/createGroups", response_model=GroupsResponseModel, summary="Add groups",
+                   description="Adds one or more groups to the account and returns the full list. A group must exist before it can be given to a user, agent or profile.")
+async def createGroups(item: CreateGroupsModel, request: Request) -> GroupsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return GroupsResponseModel.model_validate(ret)
+
+
+@admin_router.post("/renameGroup", response_model=GroupsResponseModel, summary="Rename a group",
+                   description="Renames a group everywhere it is used, and returns the full list.")
+async def renameGroup(item: RenameGroupModel, request: Request) -> GroupsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return GroupsResponseModel.model_validate(ret)
+
+
+@admin_router.post("/deleteGroup", response_model=GroupsResponseModel, summary="Delete a group",
+                   description="Deletes a group and removes it from every user, agent and profile that was in it, then returns the full list.")
+async def deleteGroup(item: DeleteGroupModel, request: Request) -> GroupsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return GroupsResponseModel.model_validate(ret)
+
+
+@admin_router.post("/updateUserGroups", response_model=BaseResponseModel, summary="Set users' groups",
+                   description="Replaces the groups of the listed users or service accounts with the groups given.")
+async def updateUserGroups(item: UpdateUserGroupsModel, request: Request) -> BaseResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return BaseResponseModel.model_validate(ret)
+
 @admin_router.post("/freeze", response_model=BaseResponseModel, summary="Freeze system",
                    description="This call can be made to stop any changes to agents or descriptors in the system. No new agents can be published either. Developers can still create draft agents and run them.")
 async def freeze(item: EmptyRequestModel, request: Request)-> BaseResponseModel:
@@ -281,6 +343,7 @@ class AgentConfigPartRequestModel(RequestModel):
 class AgentConfigPartRowModel(BaseModel):
     configValue: AgentConfigModelUnion
     configVersion: int
+    groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups this profile is open to. ['*'] means it is open to everyone.")
     lastUpdatedByName: str
     lastUpdatedByEmail: str
     usedBy: list[str] = []
@@ -437,6 +500,7 @@ def _validate_secrets_update(model: BaseModel):
 class UpsertAgentConfigPartModel(RequestModel):
     configValue: AgentConfigModelUnion
     configVersion: int
+    groups: list[GroupName] | None = Field(default=None, title="Groups", description="The groups this profile is open to. '*' means everyone. Omit to leave unchanged.")
 
 class UpsertAgentConfigPartResponseModel(BaseResponseModel):
     configVersion: int
