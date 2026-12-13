@@ -30,6 +30,7 @@ class WhileCommandNode(CommandNode):
 
 class AskCommandNode(CommandNode):
     ntype: Literal["ask"] = "ask"
+    values: dict[str, Any] = Field(default_factory=dict)
 
 class LlmCommandNode(CommandNode):
     ntype: Literal["llm"] = "llm"

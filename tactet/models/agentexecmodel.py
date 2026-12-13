@@ -73,7 +73,7 @@ class AgentExecModel(BaseModel):
 
         def walk(cl: CommandList | None):
             for cmd in (cl.commands if cl else []):
-                if cmd.name == CommandName.llm:
+                if cmd.name in (CommandName.llm, CommandName.ask) and cmd.param("prompt"):
                     found.add(cmd.param("prompt"))
                 for block in cmd.command_blocks.values():
                     walk(block)

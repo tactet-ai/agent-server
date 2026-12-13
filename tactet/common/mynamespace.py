@@ -35,8 +35,29 @@ class AgentNamespace(MyNamespace):
 class ConvNamespace(MyNamespace):
     _namespace_name = ReadOnlyVariable.conv
 
-class CommandNamespace(MyNamespace):
+class ReadOnlyNamespace(MyNamespace):
+    def _name(self) -> str:
+        ns = type(self).__dict__.get("_namespace_name")
+        return ns.value if ns is not None else type(self).__name__
+
+    def _set(self, attribute: str, value: Any) -> None:
+        object.__setattr__(self, attribute, value)
+
+    def __setattr__(self, attribute: str, value: Any) -> None:
+        raise AttributeError(f"{self._name()} is read-only: {attribute!r} cannot be set")
+
+    def __delattr__(self, attribute: str) -> None:
+        raise AttributeError(f"{self._name()} is read-only: {attribute!r} cannot be removed")
+
+
+class CommandNamespace(ReadOnlyNamespace):
     _namespace_name = ReadOnlyVariable.command
+
+class SysNamespace(ReadOnlyNamespace):
+    _namespace_name = ReadOnlyVariable.sys
+
+class ConstNamespace(ReadOnlyNamespace):
+    _namespace_name = ReadOnlyVariable.const
 
 
 _json_object_adapter = TypeAdapter(dict[str, JsonValue])

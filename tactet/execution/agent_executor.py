@@ -23,7 +23,7 @@ from tactet.common.exceptions import ErrorInAgent, ErrorFromCloudException, Show
 from tactet.common.exprhelper import ExprHelper
 from tactet.common.flowcontrol import AgentStopped, BreakException, ContinueException, ReturnFunctionException, \
     AgentDone, FailCommandException, FlowControlException, HookRefused, CostLimitExceeded
-from tactet.common.mynamespace import AgentNamespace, CommandNamespace
+from tactet.common.mynamespace import AgentNamespace, CommandNamespace, ConstNamespace, SysNamespace
 from tactet.common.requesthelper import RequestHelper
 from tactet.common.rest_call import RestCall
 from tactet.common.typechecker import ExpectedType, TypeChecker
@@ -336,13 +336,13 @@ class AgentExecutor:
         await self.set_command_params(frame, command, command_ns, path)
         return CommandInvocation(frame, command, command_ns, path, replay_index)
 
-    async def set_command_params(self, function: FunctionFrame, command: CommandExecModel, command_ns: SimpleNamespace,
+    async def set_command_params(self, function: FunctionFrame, command: CommandExecModel, command_ns: CommandNamespace,
                                  path: str):
         for key, value in command.params.items():
-            setattr(command_ns, key, await self.eval_expr(function, f"{path}.{key}", value, ExpectedType.anyt))
+            command_ns._set(key, await self.eval_expr(function, f"{path}.{key}", value, ExpectedType.anyt))
 
     async def eval_expr(self, frame: FunctionFrame, path: str, val: JsonValue, expected_type: ExpectedType = ExpectedType.anyt, sub_path: str = "") -> JsonValue:
-        if not val:
+        if not val and not isinstance(val, (list, dict)):
             return val
         if isinstance(val, str):
             valin = ExprHelper.get_expr(val)
@@ -427,7 +427,7 @@ class AgentExecutor:
     def create_ro(self) -> SimpleNamespace:
         sysvar = SimpleNamespace()
         # Always added
-        sysvar.inputs = self.inputs
+        sysvar.inputs = copy.deepcopy(self.inputs)
         sysvar.request = self.user_request
         sysvar.secret = self.secrets
 
@@ -445,12 +445,10 @@ class AgentExecutor:
 
     def create_dict(self) -> dict[str, JsonValue]:
         d = {}
-        sysvar = SimpleNamespace(**vars(self.sysvar))
-        sysvar.exists = self.exists_function(d)
-        d[ReadOnlyVariable.sys.value] = sysvar
+        d[ReadOnlyVariable.sys.value] = SysNamespace({**vars(self.sysvar), "exists": self.exists_function(d)})
         d[ReadOnlyVariable.agent.value] = self.agent_vars
         d[ReadOnlyVariable.conv.value] = self.conversation_state.conversationVars
-        d[ReadOnlyVariable.const.value] = SimpleNamespace(**self.agent_const)
+        d[ReadOnlyVariable.const.value] = ConstNamespace(self.agent_const)
         d['__builtins__'] = self.runtime.allowlist.eval_allowlist
         d[ReadOnlyVariable.command.value] = CommandNamespace()
         return d

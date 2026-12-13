@@ -33,13 +33,25 @@ class GrantedNames:
         granted = sorted(n for n in vars(self) if not n.startswith("_"))
         return f"<{self._path}: {', '.join(granted)}>"
 
+def read_field(value: Any, name: str) -> Any:
+    if isinstance(value, dict):
+        if name in value:
+            return value[name]
+        raise AttributeError(f"no field named '{name}'")
+    if value is None:
+        raise AttributeError(f"cannot read '{name}': the value before it is empty")
+    return getattr(value, name)
+
+
 class Allowlist:
+    READ_FIELD = "_dot"
 
     def __init__(self, ew: EvalAllowlistModel):
         self.errors: dict[str, str] = {}
         self.ew = ew
 
         mutable: dict[str, _ImportedObject] = self.build_eval_allowlist(self.ew.allowlist)
+        mutable[self.READ_FIELD] = read_field
         self.eval_allowlist: types.MappingProxyType[str, _ImportedObject] = types.MappingProxyType(mutable)
 
     def resolve(self, spec: str, builtin_classes: set[str], line: str = "") -> tuple[str, _ImportedObject] | None:

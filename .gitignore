@@ -13,3 +13,6 @@ __pycache__/
 
 # Virtual environment
 /.venv/
+
+# The prod test account for release/postrelease.sh
+/release/prodaccount.env
