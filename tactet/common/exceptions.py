@@ -6,6 +6,8 @@
 from abc import ABC
 from typing import Any
 
+from tactet.config.config import Config
+
 
 class InitializationError(Exception):
     ...
@@ -20,13 +22,7 @@ class ErrorFromCloudException(Exception):
         return self.detail
 
 
-AGENT_PROBLEM = "This agent could not complete your request. The problem has been reported to its developer."
-SERVICE_RETRY = "The agent could not reach a service it needs. Please try again in a moment."
-
-
 class ErrorInAgent(Exception, ABC):
-    USER_MESSAGE: str = AGENT_PROBLEM
-
     def __init__(self, m: str, user_m: str | None = None, path: str = "") -> None:
         self.m = m
         self.user_m = user_m
@@ -36,7 +32,10 @@ class ErrorInAgent(Exception, ABC):
         return self.m
 
     def user_message(self) -> str:
-        return self.user_m if self.user_m else self.USER_MESSAGE
+        return self.user_m if self.user_m else self.default_user_message()
+
+    def default_user_message(self) -> str:
+        return Config.user_message.agentProblem
 
     def __str__(self) -> str:
         return self.message()
@@ -45,7 +44,8 @@ class ShowMessage(ErrorInAgent):
     ...
 
 class LlmError(ShowMessage):
-    USER_MESSAGE = SERVICE_RETRY
+    def default_user_message(self) -> str:
+        return Config.user_message.serviceRetry
 
     def message(self) -> str:
         return f"Error in LLM call: {super().message()}"

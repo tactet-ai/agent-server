@@ -8,7 +8,7 @@ from __future__ import annotations
 from enum import StrEnum, auto
 from typing import Literal, Annotated, TypeAlias, Self
 
-from pydantic import BaseModel, Field, JsonValue, AfterValidator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, AfterValidator, model_validator
 
 from .configtypes import SystemConfigPart, AgentConfigPart, AuthMethod, ProfileName, ExprString, DynamicDict, \
     EncryptionKeyName
@@ -388,6 +388,26 @@ class AgentValidationModel(BaseModel):
     dbMaxRows: int = Field(default=10000, title="Max rows from a db call", description="The most rows a single db command may return.")
     streamHeartbeat: int = Field(default=15, title="Stream heartbeat (seconds)", description="How often a noop is sent on an idle output stream, in seconds, so browsers and proxies do not close it while the agent works.", ge=1)
 
+class UserMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agentProblem: str = Field(default="This agent could not complete your request. The problem has been reported to its developer.", title="Agent problem", description="Shown when an agent fails and gives no message of its own.")
+    serviceRetry: str = Field(default="The agent could not reach a service it needs. Please try again in a moment.", title="Service unreachable", description="Shown when a call to an LLM, a database, an MCP server or an API fails.")
+    timeLimit: str = Field(default="This request took longer than this agent's time limit allows.", title="Time limit reached", description="Shown when a run passes the agent's time limit.")
+    costLimit: str = Field(default="This request was stopped because it reached the cost limit set for this agent.", title="Cost limit reached", description="Shown when a run passes the agent's LLM cost limit.")
+    agentStopped: str = Field(default="The agent was stopped.", title="Agent stopped", description="Shown when the user stops a running agent.")
+    conversationExpired: str = Field(default="This conversation has expired. Please start a new one.", title="Conversation expired", description="Shown when a conversation is unknown or has expired.")
+    noOpenQuestion: str = Field(default="There is no question waiting for an answer in this conversation.", title="No open question", description="Shown when answers are sent but the conversation is not waiting for any, for example because a request that came after the question has run successfully.")
+    agentUpdatedDuringAsk: str = Field(default="This agent has been updated since it asked its questions, so the answers cannot be used. Please start a new conversation.", title="Agent updated during an ask", description="Shown when an agent was published again after it asked for inputs.")
+    conversationNotSaved: str = Field(default="This conversation could not be saved. Please try again.", title="Conversation not saved", description="Shown when a run ends but the conversation cannot be saved.")
+    systemIssue: str = Field(default="System issue in executing the agent. Please try later.", title="System issue", description="Shown when a run fails for an unexpected reason.")
+    hooksNotLoaded: str = Field(default="This agent server has configuration errors, so it cannot run agents. Ask your administrator to check its logs.", title="Hooks not loaded", description="Shown when the agent server's hooks could not be loaded, so it cannot run agents.")
+    noOutput: str = Field(default="Agent executed successfully without an output.", title="No output", description="Added to the output when an agent ends successfully without an output.")
+    agentFailed: str = Field(default="The agent failed", title="Agent failed", description="Progress line sent when a run fails.")
+    agentTimedOut: str = Field(default="The agent timed out", title="Agent timed out", description="Progress line sent when a run passes the agent's time limit.")
+    sessionExpired: str = Field(default="User session has expired. Must login.", title="Session expired", description="Progress line sent when the user's session expires during a run.")
+
+
 class EvalAllowlistModel(BaseModel):
     type: Literal[SystemConfigPart.allowlist] = Field(default=SystemConfigPart.allowlist, title="Config part", description="Identifies which configuration part this is.")
     allowlist: list[str] = Field(
@@ -440,6 +460,7 @@ class AgentServerModel(BaseModel):
     logs: dict[str, JsonValue] = Field(default_factory=dict, title="Logging", description="Logging configuration for the agent server.")
     cloudPool: ConnectionPoolModel = Field(default_factory=ConnectionPoolModel, title="Cloud service connection pool", description="How this agent server connects to the cloud service. It carries connection settings only: it is deliberately not one of the API connection pools, and it has no certificate fields, so nothing configured for an agent can change how this server reaches the cloud service. A server behind a proxy that re-signs TLS trusts that proxy through the SSL_CERT_FILE environment variable, which is where a machine-wide trust setting belongs. Changing any of this needs an agent server restart.")
     uiConfig: dict[str, JsonValue] = Field(default_factory=dict, title="UI configuration", description="A free form JSON configuration that is sent to the UI from the getUiConfig call.")
+    userMessage: UserMessage = Field(default_factory=UserMessage, title="User messages", description="The texts this agent server sends to users, by key. A key left out keeps its default English text. Changing this needs an agent server restart.")
     shutdownGrace: int = Field(default=10, ge=0, title="Shutdown grace (seconds)", description="When this agent server shuts down, how many seconds agents that are still running get to finish before they are stopped. Changing this needs an agent server restart.")
 
 

@@ -12,7 +12,8 @@ from sqlalchemy.exc import ResourceClosedError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from tactet.common.closable import Closable
-from tactet.common.exceptions import SERVICE_RETRY, ErrorInAgent, ShowMessage, error_message
+from tactet.common.exceptions import ErrorInAgent, ShowMessage, error_message
+from tactet.config.config import Config
 from tactet.common.mtimeout import m_timeout
 from tactet.common.mylogger import MyLogger
 from tactet.common.sensitivestring import SensitiveString
@@ -122,11 +123,11 @@ class Database(Closable):
                         raise ShowMessage(f"Database returned more than {self.validation.dbMaxRows} rows. Increase the max rows setting.")
                     return [dict(row) for row in rows]
         except TimeoutError:
-            raise ShowMessage(f"Timeout trying to execute query: {sql!r}", SERVICE_RETRY)
+            raise ShowMessage(f"Timeout trying to execute query: {sql!r}", Config.user_message.serviceRetry)
         except ErrorInAgent:
             raise
         except Exception as e:
-            raise ShowMessage(f"Error communicating with the database: {error_message(e)}", SERVICE_RETRY)
+            raise ShowMessage(f"Error communicating with the database: {error_message(e)}", Config.user_message.serviceRetry)
         finally:
             pool.last_used = time.monotonic()
 

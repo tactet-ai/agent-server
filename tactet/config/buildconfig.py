@@ -191,6 +191,7 @@ class BuildConfig:
         Config.node_name = cls.get_node_name()
         Config.cloudUrl = await cls.get_cloud_url()
         Config.init_model = await cls.get_config(config_name)
+        Config.user_message = Config.init_model.agentServer.userMessage
         cls.set_loggers()
         return True
 

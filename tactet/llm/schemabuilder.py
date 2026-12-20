@@ -9,7 +9,8 @@ from typing import Any
 
 from pydantic import JsonValue
 
-from tactet.common.exceptions import AGENT_PROBLEM, LlmError
+from tactet.common.exceptions import LlmError
+from tactet.config.config import Config
 from tactet.models.schemaobjects import FunctionArgModel
 
 
@@ -75,7 +76,7 @@ class SchemaBuilder:
                 parts = split_top_level(inner, ",")
                 if len(parts) != 2:
                     raise LlmError(f"Syntax error in function {task_name}, parameter definition: dict[...] requires two arguments: {expr!r}",
-                       AGENT_PROBLEM)
+                       Config.user_message.agentProblem)
                 k, v = parts
                 return "dict", parse(k), parse(v)
 

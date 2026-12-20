@@ -5,7 +5,7 @@
 
 import os
 
-from tactet.models.systemconfig import InitModel
+from tactet.models.systemconfig import InitModel, UserMessage
 
 
 
@@ -16,6 +16,7 @@ class Config:
     license: str = ""
     node_name: str = ""
     init_model: InitModel | None = None
+    user_message: UserMessage = UserMessage()
 
 
 

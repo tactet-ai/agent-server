@@ -12,7 +12,8 @@ from pydantic import JsonValue
 
 from tactet.execution.hooks import Hooks
 from tactet.common.enums import AgentWords, TraceType
-from tactet.common.exceptions import SERVICE_RETRY, ShowMessage, ErrorInAgent, error_message
+from tactet.common.exceptions import ShowMessage, ErrorInAgent, error_message
+from tactet.config.config import Config
 from tactet.common.mtimeout import m_timeout
 from tactet.common.sensitivestring import SensitiveString
 from tactet.common.typechecker import ExpectedType
@@ -155,11 +156,11 @@ class ApiCommand(CommandExec):
                 executor.stream_iter.trace(lambda: "API returned a binary object", TraceType.output, inv.path)
         except TimeoutError:
             executor.stream_iter.trace(lambda: "API call timed out", TraceType.error, inv.path)
-            raise ShowMessage(f"Call to API {SensitiveString.safe_url(url, executor.secrets.known())!r} timed out", SERVICE_RETRY)
+            raise ShowMessage(f"Call to API {SensitiveString.safe_url(url, executor.secrets.known())!r} timed out", Config.user_message.serviceRetry)
         except ErrorInAgent:
             raise  # a real agent error (e.g. unknown API method) must not be relabeled as a comms failure
         except Exception as e:
             executor.stream_iter.trace(lambda e=e: f"Exception calling API: {SensitiveString.safe_text(error_message(e), executor.secrets.known())}", TraceType.error, inv.path)
             raise ShowMessage(f"Could not communicate with API {SensitiveString.safe_url(url, executor.secrets.known())!r}: {error_message(e)}",
-                              SERVICE_RETRY)
+                              Config.user_message.serviceRetry)
         return result

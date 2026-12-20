@@ -12,7 +12,8 @@ from typing import Any
 from pydantic import JsonValue
 
 from tactet.common.enums import AgentWords, TraceType
-from tactet.common.exceptions import AGENT_PROBLEM, ShowMessage, LlmError, error_message
+from tactet.common.exceptions import ShowMessage, LlmError, error_message
+from tactet.config.config import Config
 from tactet.common.flowcontrol import AgentDone, FailCommandException, AgentStopped, CostLimitExceeded
 from tactet.common.sensitivestring import SensitiveString
 from tactet.common.toolcallmethods import ToolCallMethods
@@ -68,10 +69,10 @@ class LlmCommand(CommandExec):
                 for func in functions:
                     function = executor.agent.functions.get(func)
                     if not function:
-                        raise LlmError(f"{func} is not a function in this agent.", AGENT_PROBLEM)
+                        raise LlmError(f"{func} is not a function in this agent.", Config.user_message.agentProblem)
                     if not function.description:
                         raise LlmError(f"Function {function.name} must provide a description to be included in the LLM tools list",
-                           AGENT_PROBLEM)
+                           Config.user_message.agentProblem)
                     task_model = AgentFunctionModel(name=ToolCallMethods.function_name(function.name),
                                                     description=function.description,
                                                     parameters=function.args if function.args is not None else {})

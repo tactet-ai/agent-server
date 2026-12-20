@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from tactet.common.exceptions import ShowMessage
+from tactet.config.config import Config
 from tactet.common.mylogger import MyLogger
 from tactet.common.rest_call import RestCall
 from tactet.common.sensitivestring import SensitiveString
@@ -114,7 +115,7 @@ async def getConversation(item: ConversationRequestModel, request: Request) -> G
                                                         resultCode=result_code, respondedAt=run.execAt))
         return GetConversationResponseModel(convid=item.convid, conversation=conversation, success=True)
     else:
-        raise ShowMessage("Could not get this conversation. It probably expired.", "This conversation has expired. Please start a new one.")
+        raise ShowMessage("Could not get this conversation. It probably expired.", Config.user_message.conversationExpired)
 
 
 @user_router.post("/getPinnedConversations", response_model=PinnedConversationsResponseModel,

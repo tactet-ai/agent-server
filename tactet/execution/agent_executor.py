@@ -20,6 +20,7 @@ from pydantic import JsonValue
 
 from tactet.common.enums import AgentWords, TraceType
 from tactet.common.exceptions import ErrorInAgent, ErrorFromCloudException, ShowMessage, error_message
+from tactet.config.config import Config
 from tactet.common.exprhelper import ExprHelper
 from tactet.common.flowcontrol import AgentStopped, BreakException, ContinueException, ReturnFunctionException, \
     AgentDone, FailCommandException, FlowControlException, HookRefused, CostLimitExceeded
@@ -601,7 +602,7 @@ class AgentExecutor:
             return self.finished()
         except ErrorFromCloudException as e:
             if e.status_code == 401:
-                self.stream_iter.progress("User session has expired. Must login.")
+                self.stream_iter.progress(Config.user_message.sessionExpired)
                 return ExecResponse(result_code=AgentExecResult.mustLogin, error_message=e.detail)
             else:
                 return ExecResponse(result_code=AgentExecResult.callFailed, error_message=e.detail)
@@ -609,7 +610,7 @@ class AgentExecutor:
             return self.finished()
         except AgentStopped:
             return ExecResponse(result_code=AgentExecResult.stopped, output=self.output,
-                                error_message="The agent was stopped.")
+                                error_message=Config.user_message.agentStopped)
         except CostLimitExceeded as e:
             return ExecResponse(result_code=AgentExecResult.errorInAgent, error_message=e.message,
                                 user_message=e.user_message)

@@ -11,7 +11,8 @@ from pydantic import BaseModel, EmailStr, Field, JsonValue, model_validator
 from starlette.responses import StreamingResponse
 
 from tactet.api.admin import api_connection_pool_names
-from tactet.api.exec import stop_when_client_leaves, HOOKS_NOT_LOADED
+from tactet.api.exec import stop_when_client_leaves
+from tactet.config.config import Config
 from tactet.common.enums import TraceType
 from tactet.common.rest_call import RestCall
 from tactet.common.exceptions import ShowMessage, error_message
@@ -570,7 +571,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
     started: RuntimeState | None = None
     try:
         if Hooks.errors:
-            vr.runtimeError = HOOKS_NOT_LOADED
+            vr.runtimeError = Config.user_message.hooksNotLoaded
             return vr
         stream_iter.trace(lambda: "Looking for compile errors and security checks on python expressions", TraceType.flow)
         validate_response = DraftValidation.model_validate(await RestCall.call_method(request, "validateDraft", {"draftid": item.draftid}))
@@ -614,9 +615,8 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                                             configUpdatedAt=validate_response.configUpdatedAt,
                                             isValidationRun=True)
                 run = await ConversationRun.create(request, sr, item.inputs, agent_exec, stream_iter, state, run_ref)
-                if run.paused_on_another_agent:
-                    vr.runtimeError = (f"This draft's validation conversation is waiting for answers to the agent "
-                                       f"{run.paused_on_another_agent!r}.")
+                if run.no_open_question:
+                    vr.runtimeError = Config.user_message.noOpenQuestion
                     return vr
                 earm = await run.execute()
                 vr.resultCode = earm.resultCode

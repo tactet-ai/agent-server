@@ -202,20 +202,20 @@ class AskInputModel(BaseModel):
         return value
 
 class AskInputsModel(BaseModel):
-    message: str = Field(default="Please provide these inputs", title="Ask message", description="Message shown above the input fields.")
+    message: str = Field(..., title="Ask message", description="Message shown above the input fields.")
     inputs: list[AskInputModel] = Field(default_factory=list, title="Inputs", description="The inputs the user is asked for.")
 
 class AgentExecResult(StrEnum):
     success = "success" # Agent completed successfully (Not included in error report)
     ask = "ask" # Agent ended in a ask command (Not included in error report)
-    callFailed = "callFailed" # A call to the cloud service failed
+    callFailed = "callFailed" # A call to the cloud service failed, including saving the conversation after a run that succeeded
     failCommand = "failCommand" # Agent ended with a fail command
-    errorInAgent = "errorInAgent" # The agent failed: an error in the agent, a failed call to an outside system, or the LLM cost limit was passed
-    unknownConversation = "unknownConversation" # Conversation is unknown or expired, or it is paused on an ask by a different agent
+    errorInAgent = "errorInAgent" # The agent failed: an error in the agent, a failed call to an outside system, the LLM cost limit was passed, a hook refused, or the state could not be saved
+    unknownConversation = "unknownConversation" # Conversation is unknown or expired, answers were sent when no question is waiting for them, or the agent was updated since it asked
     timedOut = "timedOut" # Agent timed out, based on the max agent runtime setting
     stopped = "stopped" # User cancelled the agent execution
-    mustLogin = "mustLogin" # Session timed out in the middle of an agent execution
-    unexpected = "unexpected" # An unknown exception was raised in the agent
+    mustLogin = "mustLogin" # Session timed out before or in the middle of an agent execution
+    unexpected = "unexpected" # An unknown exception was raised, before the run started or in the agent, or the agent server's hooks could not be loaded
 
 
 class ConnectStatus(StrEnum):

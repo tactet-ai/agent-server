@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from tactet.common.enums import TraceType
 from tactet.common.epoch import Epoch
 from tactet.common.exceptions import ShowMessage, error_message
+from tactet.config.config import Config
 from tactet.common.flowcontrol import CostLimitExceeded, HookRefused
 from tactet.common.mylogger import MyLogger
 from tactet.common.rest_call import RestCall
@@ -32,7 +33,7 @@ from tactet.execution.statenodes import Node
 from tactet.execution.streamiter import StreamIter
 from tactet.models.apimodels import ErrorResponseModel, ExecAgentResponseModel
 from tactet.models.prompt import LlmResponseModel, ToolCalls
-from tactet.models.schemaobjects import AgentExecResult
+from tactet.models.schemaobjects import AgentExecResult, TextPartApi
 
 if TYPE_CHECKING:
     from tactet.execution.agent_executor import ExecResponse
@@ -73,6 +74,10 @@ class ConversationRun:
         self.conversation_state = conversation_state if conversation_state else ConversationState()
 
         runs = self.conversation_state.runs
+        self.is_new_request = self.has_request(inputs)
+        if runs and runs[-1].callstack and self.is_new_request:
+            runs[-1].callstack = []
+            runs[-1].localPrompts = None
         if runs and runs[-1].callstack:
             last_run = runs[-1]
             self.paused_agent_name: str | None = last_run.agentName
@@ -121,14 +126,19 @@ class ConversationRun:
                   is_validation_run=item.isValidationRun, transient=transient)
         return run
 
+    @staticmethod
+    def has_request(inputs: dict[str, Any]) -> bool:
+        request = inputs.get("request")
+        return isinstance(request, str) and bool(request.strip())
+
+    @property
+    def no_open_question(self) -> bool:
+        return not self.is_new_request and (not self.prev_state or self.paused_agent_name != self.agent_name)
+
     @property
     def paused_on_older_version(self) -> bool:
         return (bool(self.prev_state) and not self.is_validation_run and self.paused_agent_name == self.agent_name
                 and self.paused_agent_version != self.agent_version)
-
-    @property
-    def paused_on_another_agent(self) -> str:
-        return self.paused_agent_name if self.paused_agent_name and self.paused_agent_name != self.agent_name else ""
 
     def hook_args(self, **more: Any) -> dict[str, Any]:
         return {"convid": self.convid, "agentName": self.agent_name, "agentVersion": self.agent_version,
@@ -162,9 +172,11 @@ class ConversationRun:
             er = ExecResponse(result_code=AgentExecResult.timedOut,
                               error_message=f"Agent execution timed out after {self.agent_exec.max_time} "
                                             f"seconds, the time limit set for this agent.",
-                              user_message="This request took longer than this agent's time limit allows.")
+                              user_message=Config.user_message.timeLimit)
 
         self.callstack = ae.callstack
+        if er.result_code == AgentExecResult.success and not self.output.parts:
+            self.output.parts.append(TextPartApi(text=Config.user_message.noOutput))
         return self.response(await self.record(await self.after_hooks(self.prepare_state(er))))
 
     def prepare_state(self, er: ExecResponse) -> ExecResponse:
@@ -211,7 +223,7 @@ class ConversationRun:
             if er.result_code in (AgentExecResult.success, AgentExecResult.ask):
                 return ExecResponse(result_code=AgentExecResult.callFailed, output=self.output,
                                     error_message=f"The conversation could not be saved: {error_message(e)}",
-                                    user_message="This conversation could not be saved. Please try again.")
+                                    user_message=Config.user_message.conversationNotSaved)
         return er
 
     def add_llm_result(self, profile: str, model: str, res: LlmResponseModel, start_time: int):
@@ -232,7 +244,7 @@ class ConversationRun:
         self.llmCost += cost
         if self.llmCost > self.agent_exec.max_cost:
             raise CostLimitExceeded(f"Agent LLM cost exceeded the limit set per run for this agent: {dollars(self.agent_exec.max_cost)}",
-                                    "This request was stopped because it reached the cost limit set for this agent.")
+                                    Config.user_message.costLimit)
 
     ENCRYPTED_TITLE_MAX: ClassVar[int] = 200
 
@@ -314,9 +326,9 @@ class ConversationRun:
                                           resultCode=er.result_code, output=self.output,
                                           error=ErrorResponseModel(message=er.error_message) if er.error_message else None)
         if er.result_code == AgentExecResult.timedOut:
-            self.stream_iter.progress(f"{title} timed out")
+            self.stream_iter.progress(Config.user_message.agentTimedOut)
         else:
-            self.stream_iter.progress(f"{title} failed")
+            self.stream_iter.progress(Config.user_message.agentFailed)
         user_facing = er.user_message if er.user_message and not self.is_validation_run else er.error_message
         return ExecAgentResponseModel(success=False, agentName=self.agent_name, resultCode=er.result_code,
                                       error=ErrorResponseModel(message=user_facing, path=er.path) if user_facing else None)

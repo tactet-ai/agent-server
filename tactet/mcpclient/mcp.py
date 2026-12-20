@@ -13,7 +13,8 @@ from mcp.types import ContentBlock
 from pydantic import JsonValue
 
 from tactet.common.enums import AgentWords, TraceType
-from tactet.common.exceptions import SERVICE_RETRY, ShowMessage
+from tactet.common.exceptions import ShowMessage
+from tactet.config.config import Config
 from tactet.common.sensitivestring import SensitiveString
 from tactet.common.toolresponse import ToolResponse
 from tactet.execution.streamiter import StreamIter
@@ -49,7 +50,7 @@ class Mcp:
             await self.client.close()
             self.client = None
             stream_iter.trace(lambda e=e: f"Exception while creating connection to MCP server: {error_text(e)}", TraceType.error)
-            raise ShowMessage(f"Could not establish a connection to MCP server {self.mcp_name}", SERVICE_RETRY)
+            raise ShowMessage(f"Could not establish a connection to MCP server {self.mcp_name}", Config.user_message.serviceRetry)
 
         try:
             resp = await self.client.list_tools()
@@ -60,7 +61,7 @@ class Mcp:
             await self.client.close()
             self.client = None
             stream_iter.trace(lambda e=e: f"Exception while listing tools from MCP server: {error_text(e)}", TraceType.error)
-            raise ShowMessage(f"Error listing tools from MCP server {self.mcp_name}", SERVICE_RETRY)
+            raise ShowMessage(f"Error listing tools from MCP server {self.mcp_name}", Config.user_message.serviceRetry)
         if resp:
             for atool in resp:
                 full_name = self._full_name(self.mcp_name, atool.name)
@@ -71,7 +72,7 @@ class Mcp:
         else:
             await self.client.close()
             self.client = None
-            raise ShowMessage(f"MCP server {self.mcp_name} returned an empty tool list", SERVICE_RETRY)
+            raise ShowMessage(f"MCP server {self.mcp_name} returned an empty tool list", Config.user_message.serviceRetry)
 
     @staticmethod
     async def create(mcp_server: McpServerModel, headers: dict[str, JsonValue], stream_iter: StreamIter,
