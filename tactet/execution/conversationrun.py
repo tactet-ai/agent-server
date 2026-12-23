@@ -14,7 +14,7 @@ from fastapi import Request
 from pydantic import BaseModel
 from tactet.common.enums import TraceType
 from tactet.common.epoch import Epoch
-from tactet.common.exceptions import ShowMessage, error_message
+from tactet.common.exceptions import ErrorFromCloudException, ShowMessage, error_message
 from tactet.config.config import Config
 from tactet.common.flowcontrol import CostLimitExceeded, HookRefused
 from tactet.common.mylogger import MyLogger
@@ -33,7 +33,7 @@ from tactet.execution.statenodes import Node
 from tactet.execution.streamiter import StreamIter
 from tactet.models.apimodels import ErrorResponseModel, ExecAgentResponseModel
 from tactet.models.prompt import LlmResponseModel, ToolCalls
-from tactet.models.schemaobjects import AgentExecResult, TextPartApi
+from tactet.models.schemaobjects import AgentExecResult
 
 if TYPE_CHECKING:
     from tactet.execution.agent_executor import ExecResponse
@@ -62,7 +62,8 @@ class ConversationRun:
                  inputs: dict[str, Any],
                  conversation_state: ConversationState | None = None,
                  is_validation_run: bool = False,
-                 transient: bool | None = None) -> None:
+                 transient: bool | None = None,
+                 state_generation: int = 0) -> None:
         self.request = request
         self.convid = convid
         self.user_email = user_email
@@ -71,6 +72,7 @@ class ConversationRun:
         self.runtime = runtime
         self.is_validation_run = is_validation_run
         self.transient = transient
+        self.state_generation = state_generation
         self.conversation_state = conversation_state if conversation_state else ConversationState()
 
         runs = self.conversation_state.runs
@@ -113,7 +115,7 @@ class ConversationRun:
     async def create(cls, request: Request, item: ExecStartResponseModel, inputs: dict[str, JsonValue],
                      agent_exec: AgentExec, stream_iter: StreamIter, state: str | None = None,
                      run_ref: RunRef | None = None,
-                     transient: bool | None = None) -> ConversationRun:
+                     transient: bool | None = None, state_generation: int = 0) -> ConversationRun:
         runtime = Runtime.current()
         stream_iter.trace(lambda: f"Executing agent: {agent_exec.agent_title} ({agent_exec.agent_name})", TraceType.flow)
         conversation_state = None
@@ -123,7 +125,7 @@ class ConversationRun:
         run = cls(request=request, convid=item.convid, user_email=item.userEmail,
                   stream_iter=stream_iter, run_ref=run_ref, runtime=runtime, agent_exec=agent_exec,
                   inputs=inputs, conversation_state=conversation_state,
-                  is_validation_run=item.isValidationRun, transient=transient)
+                  is_validation_run=item.isValidationRun, transient=transient, state_generation=state_generation)
         return run
 
     @staticmethod
@@ -175,8 +177,6 @@ class ConversationRun:
                               user_message=Config.user_message.timeLimit)
 
         self.callstack = ae.callstack
-        if er.result_code == AgentExecResult.success and not self.output.parts:
-            self.output.parts.append(TextPartApi(text=Config.user_message.noOutput))
         return self.response(await self.record(await self.after_hooks(self.prepare_state(er))))
 
     def prepare_state(self, er: ExecResponse) -> ExecResponse:
@@ -217,13 +217,25 @@ class ConversationRun:
 
         try:
             await self.agent_executed(er)
+        except ErrorFromCloudException as e:
+            if e.status_code != 409:
+                return self.not_recorded(er, e)
+            MyLogger.warning(f"Agent {self.agent_name!r} ran in conversation {self.convid} while another run saved it, "
+                             f"so its result was not saved")
+            return ExecResponse(result_code=AgentExecResult.conversationChanged, error_message=e.detail, user_message=e.detail)
         except Exception as e:
-            MyLogger.error(f"Could not record the execution of agent {self.agent_name!r} in conversation "
-                           f"{self.convid}: {error_message(e)}")
-            if er.result_code in (AgentExecResult.success, AgentExecResult.ask):
-                return ExecResponse(result_code=AgentExecResult.callFailed, output=self.output,
-                                    error_message=f"The conversation could not be saved: {error_message(e)}",
-                                    user_message=Config.user_message.conversationNotSaved)
+            return self.not_recorded(er, e)
+        return er
+
+    def not_recorded(self, er: ExecResponse, e: Exception) -> ExecResponse:
+        from tactet.execution.agent_executor import ExecResponse
+
+        MyLogger.error(f"Could not record the execution of agent {self.agent_name!r} in conversation "
+                       f"{self.convid}: {error_message(e)}")
+        if er.result_code in (AgentExecResult.success, AgentExecResult.ask):
+            return ExecResponse(result_code=AgentExecResult.callFailed, output=self.output,
+                                error_message=f"The conversation could not be saved: {error_message(e)}",
+                                user_message=Config.user_message.conversationNotSaved)
         return er
 
     def add_llm_result(self, profile: str, model: str, res: LlmResponseModel, start_time: int):
@@ -308,6 +320,7 @@ class ConversationRun:
             d["transient"] = self.transient
         if self.state_text is not None and res.result_code in (AgentExecResult.success, AgentExecResult.ask):
             d["state"] = await Encryptor.encrypt(self.request, self.runtime, self.state_text)
+            d["stateGeneration"] = self.state_generation
         await RestCall.call_method(self.request, "agentExecuted", d)
 
     def response(self, er: ExecResponse) -> ExecAgentResponseModel:
@@ -330,5 +343,6 @@ class ConversationRun:
         else:
             self.stream_iter.progress(Config.user_message.agentFailed)
         user_facing = er.user_message if er.user_message and not self.is_validation_run else er.error_message
-        return ExecAgentResponseModel(success=False, agentName=self.agent_name, resultCode=er.result_code,
+        convid = self.convid if er.result_code == AgentExecResult.conversationChanged else None
+        return ExecAgentResponseModel(success=False, convid=convid, agentName=self.agent_name, resultCode=er.result_code,
                                       error=ErrorResponseModel(message=user_facing, path=er.path) if user_facing else None)

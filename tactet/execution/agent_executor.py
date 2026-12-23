@@ -33,7 +33,6 @@ from tactet.execution.agentexec import AgentExec
 from tactet.execution.llmresponse import LlmResponse
 from tactet.execution.prompts import Prompts
 from tactet.execution.runtime import Runtime, RuntimeState
-from tactet.execution.secretsmanager import SecretsManager
 from tactet.execution.statenodes import FunctionNode, CommandListNode, Node
 from tactet.execution.streamiter import StreamIter
 from tactet.mcpclient.mcp import Mcp
@@ -166,8 +165,7 @@ class AgentExecutor:
         self.callstack: list[Node] = []
         self.mcps: dict[str, Mcp] = {}
         self.mcp_lock = asyncio.Lock()
-        self.secrets_used = agent_exec.secrets_used
-        self.secrets = SecretsManager(self.runtime.secrets_model, self.runtime.secret_cache)
+        self.secrets = self.runtime.secrets
         self.sysvar = self.create_ro()
 
     @property
@@ -381,7 +379,7 @@ class AgentExecutor:
 
     def finished(self) -> ExecResponse:
         if not self.output.is_set():
-            self.add_output_part("Agent executed successfully without an output.")
+            self.add_output_part(Config.user_message.noOutput)
         return ExecResponse(result_code=AgentExecResult.success, output=self.output)
 
     def check_stop(self) -> None:
@@ -597,7 +595,7 @@ class AgentExecutor:
         replay_token = _replay_state.set(state)
         answers_token = _answers_scope.set(self.run.ask_answers)
         try:
-            await self.secrets.prefetch(self.secrets_used)
+            await self.secrets.refresh()
             await self.exec_function(AgentWords.main, None, 0 if state else -1)
             return self.finished()
         except ErrorFromCloudException as e:

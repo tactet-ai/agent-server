@@ -12,6 +12,8 @@ from pydantic import Field, GetCoreSchemaHandler, GetJsonSchemaHandler, JsonValu
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, core_schema
 
+from tactet.models.schemaobjects import identifierPattern
+
 
 SAFE_CODE_PATTERN = r"^[\x09\x0A\x0D\x20-\x7E]+$"  # allowed chars: \t \n \r and ASCII 0x20-0x7E
 SAFE_EXPR_PATTERN = r"^(?:\{[\x20-\x7E\t\r\n]*\}|[^{][\s\S]*|\{(?:[\s\S]*[^}])?|)$"
@@ -84,16 +86,12 @@ class AgentConfigPart(StrEnum):
     db = auto()
 
 
-identifierPattern = r"^[A-Za-z][A-Za-z0-9_]*[A-Za-z0-9]$"
-identifierMinLength = 2
-
 safeNamePattern = identifierPattern
 safeNameMaxLength = 100
 
 AgentName = Annotated[
     str,
     Field(
-        min_length=identifierMinLength,
         max_length=32,
         pattern=identifierPattern,
     ),
@@ -102,7 +100,7 @@ AgentName = Annotated[
 SafeName = Annotated[str, Field(pattern=identifierPattern, max_length=safeNameMaxLength)]
 
 functionNameMaxLength = 50
-FunctionName = Annotated[str, Field(min_length=identifierMinLength, max_length=functionNameMaxLength, pattern=identifierPattern)]
+FunctionName = Annotated[str, Field(max_length=functionNameMaxLength, pattern=identifierPattern)]
 
 AgentMaxTime = Annotated[int, Field(ge=1, title="Max run time (seconds)",
                                     description="A run of this agent is stopped after this many seconds.")]

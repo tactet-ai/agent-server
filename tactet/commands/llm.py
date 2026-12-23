@@ -51,7 +51,6 @@ class LlmCommand(CommandExec):
                 model = executor.runtime.mcp_servers.get(mcp_name)
                 if not model:
                     raise ShowMessage(f"Unknown MCP server {mcp_name}")
-                await executor.secrets.prefetch(model.secretsUsed)
                 url = await executor.eval_expr(task, f"{path}.mcp.{mcp_name}.url", model.url, ExpectedType.strt)
                 headers = await executor.eval_expr(task, f"{path}.mcp.{mcp_name}.headers", model.headers, ExpectedType.dictstrt)
                 mcp = await Mcp.create(model, headers, executor.stream_iter, url)

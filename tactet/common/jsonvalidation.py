@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from tactet.models.configtypes import SAFE_EXPR_PATTERN
+from tactet.models.schemaobjects import identifierPattern
 
 
 class JsonValidator:
@@ -21,8 +22,8 @@ class JsonValidator:
     SKIP_LOCATIONS = {"body", "path", "header", "cookie"}
 
     PATTERN_RULES = {
-        r"^[A-Za-z][A-Za-z0-9_]*[A-Za-z0-9]$":
-            "must be at least 2 characters long, start with a letter, end with a letter or a number, and contain only letters, numbers and underscores",
+        identifierPattern:
+            "must start with a letter, end with a letter or a number, and contain only letters, numbers and underscores",
         r"^[A-Za-z][A-Za-z0-9]{1,15}$":
             "must be 2 to 16 characters long, start with a letter and contain only letters and numbers",
         r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?$":

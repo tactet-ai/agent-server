@@ -55,12 +55,12 @@ class StreamEndEnvelope(BaseModel):
     type: Literal["end"] = "end"
 
 StreamDraftReturn = Annotated[Union[
-    StreamProgressEnvelope, StreamTraceEnvelope, StreamDataEnvelope, StreamDraftEnvelope, StreamEndEnvelope
+    StreamProgressEnvelope, StreamTraceEnvelope, StreamDataEnvelope, StreamDraftEnvelope, StreamNoopEnvelope
 ], Field(discriminator="type")]
 
 StreamAgentReturn = Annotated[Union[
     StreamProgressEnvelope, StreamTraceEnvelope, StreamDataEnvelope,
-    StreamAgentEnvelope, StreamNoopEnvelope, StreamEndEnvelope
+    StreamAgentEnvelope, StreamNoopEnvelope
 ], Field(discriminator="type")]
 
 _StreamReturn = Union[

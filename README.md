@@ -13,7 +13,7 @@ This repository contains the **Tactet Agent Server**: a stateless, asynchronous 
 
 ### 1. Create your account
 
-Create your account at **[Getting started](https://tactet.com/gettingstarted.html)**. Your license key appears on that page when the account is created. No email is sent at this step.
+Create your account at **[Getting started](https://tactet.com/gettingstarted.html)**. Your license key appears on that page once the account is created. It is not sent by email, so copy it from there.
 
 ### 2. Install the agent server
 
@@ -59,7 +59,7 @@ The server also serves its OpenAPI schema at `/openapi.json`, Swagger UI at `/do
 
 LLMs are called from an agent using an [LLM profile](https://tactet.com/docs/profiles/llm-profiles.html). You can use an existing profile or create a new one.
 
-1. Open **Agents → Drafts** and create a draft. Select your LLM profile, then tell **Draft with AI** what you want.
+1. Open **Agents → Drafts** and create a draft. Select your LLM profile, then tell **Build with AI** what you want.
 2. Build two or three task-specific agents. Each agent would typically use one or two of your enterprise systems and handle a specific use case.
 3. Validate and publish them. Then add plain-English descriptions so search can find them.
 4. Type a question in the search box: the agent matches, runs and answers.

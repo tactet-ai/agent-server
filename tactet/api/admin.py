@@ -17,6 +17,7 @@ from tactet.execution.allowlist import Allowlist
 from tactet.execution.encryptor import Encryptor
 from tactet.execution.hooks import Hooks
 from tactet.execution.runtime import Runtime
+from tactet.execution.secretsmanager import SecretsManager
 from tactet.models.apimodels import ErrorResponseModel, BaseResponseModel, EmptyRequestModel, PagedRequestModel, RequestModel
 from tactet.models.configtypes import SystemConfigPart, AgentConfigPart, ServiceAccountName, GroupName
 from tactet.models.schemaobjects import UserRole, UserRoleFacet
@@ -157,7 +158,7 @@ class UpdateRoleModel(RequestModel):
     role: UserRole
 
 
-@admin_router.post("/updateRole", response_model=BaseResponseModel, summary="Modify a user's role", description="Modifies the role of up to 25 users. Users can run searches and execute agents. Developers can also draft and publish agents. Development leads (devlead) can also save and delete profiles and change the system settings, except the sign-in settings. Administrators can also change the sign-in settings, manage users, service accounts and groups, rotate keys and freeze the account. Owners can also manage the account and billing. Each role is a superset of the one below it. Only an owner can assign the owner role or change the role of an owner, and nobody can change their own role.")
+@admin_router.post("/updateRole", response_model=BaseResponseModel, summary="Modify a user's role", description="Modifies the role of up to 25 users. Users can run searches and execute agents. Developers can also draft and publish agents, and save and delete profiles. Development leads (devlead) can also change the system settings, except the sign-in settings. Administrators can also change the sign-in settings, manage users, service accounts and groups, rotate keys and freeze the account. Owners can also manage the account and billing. Each role is a superset of the one below it. Only an owner can assign the owner role or change the role of an owner, and nobody can change their own role.")
 async def updateRole(item: UpdateRoleModel, request: Request)-> BaseResponseModel:
     ret = await RestCall.passthrough(request,  item.model_dump())
     return BaseResponseModel.model_validate(ret)
@@ -323,11 +324,20 @@ async def getFrozenInfo(item: EmptyRequestModel, request: Request)-> FrozenInfoR
 class ConfigPartRequestModel(RequestModel):
     part: SystemConfigPart
 
+class SecretProfileRefModel(BaseModel):
+    part: str
+    name: str
+
+class SecretUsageModel(BaseModel):
+    agents: list[str] = []
+    profiles: list[SecretProfileRefModel] = []
+
 class ConfigPartResponseModel(BaseResponseModel):
     configValue: SystemConfigModelUnion
     configVersion: int
     lastUpdatedByName: str
     lastUpdatedByEmail: str
+    secretUsage: dict[str, SecretUsageModel] | None = Field(default=None, title="Secret usage", description="Only for the secrets settings: for each declared secret, the agents and the profiles that read it.")
 
 
 @admin_router.post("/getSystemConfigPart", response_model=ConfigPartResponseModel, summary="Get a configuration", description="Gets one of the system configurations. The sign-in settings need the administrator role.")
@@ -442,7 +452,7 @@ async def updateSystemConfigPart(item: UpdateSystemConfigPartModel, request: Req
             return UpdateConfigPartResponseModel(success=False, configVersion=0, errors=al.errors,
                                                  error=ErrorResponseModel(message="The Allowlist has errors."))
     elif item.configValue.type == SystemConfigPart.secrets:
-        _validate_secrets_update(item.configValue)
+        await _validate_secrets_update(item.configValue, Runtime.current().secrets.names())
     elif item.configValue.type == SystemConfigPart.encryption:
         await _validate_encryption(item.configValue, request)
 
@@ -492,9 +502,14 @@ async def _validate_encryption(model: BaseModel, request: Request):
             raise ShowMessage(f"The encryptionKey hook did not return a valid AESGCM key for {ek.keyName}.")
 
 
-def _validate_secrets_update(model: BaseModel):
+async def _validate_secrets_update(model: BaseModel, loaded: list[str]):
     if cast(AgentSecretsModel, model).secretSource == SecretSource.vault and not Hooks.has("vault"):
         raise ShowMessage("The vault secret source needs the vault hook. Set it up and restart the agent server first.")
+    added = [name for name in cast(AgentSecretsModel, model).names if name not in loaded]
+    secrets = SecretsManager(cast(AgentSecretsModel, model).model_copy(update={"names": added}))
+    await secrets.load()
+    if secrets.missing():
+        raise ShowMessage(" ".join(f"Secret {name!r} was not found on this agent server." for name in secrets.missing()))
 
 class UpsertAgentConfigPartModel(RequestModel):
     configValue: AgentConfigModelUnion
@@ -504,7 +519,7 @@ class UpsertAgentConfigPartModel(RequestModel):
 class UpsertAgentConfigPartResponseModel(BaseResponseModel):
     configVersion: int
 
-@admin_router.post("/upsertAgentConfigPart", response_model=UpsertAgentConfigPartResponseModel, summary="Add or update a profile", description="Adds a profile or updates an existing one. Needs the development lead role or above. Refused while the account is frozen.")
+@admin_router.post("/upsertAgentConfigPart", response_model=UpsertAgentConfigPartResponseModel, summary="Add or update a profile", description="Adds a profile or updates an existing one. Needs the developer role or above. Refused while the account is frozen.")
 async def upsertAgentConfigPart(item: UpsertAgentConfigPartModel, request: Request)-> UpsertAgentConfigPartResponseModel:
     try:
         await Hooks.validate_config(item.configValue.type, lambda: {"profile": item.configValue.model_dump(mode="json")})
@@ -521,7 +536,7 @@ class DeleteAgentConfigPartModel(RequestModel):
     name: str
     configVersion: int
 
-@admin_router.post("/deleteAgentConfigPart", response_model=BaseResponseModel, summary="Delete a profile", description="Deletes a profile. Refused while any agent uses it, and while the account is frozen. Needs the development lead role or above.")
+@admin_router.post("/deleteAgentConfigPart", response_model=BaseResponseModel, summary="Delete a profile", description="Deletes a profile. Refused while any agent uses it, and while the account is frozen. Needs the developer role or above.")
 async def deleteAgentConfigPart(item: DeleteAgentConfigPartModel, request: Request)-> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return BaseResponseModel.model_validate(ret)

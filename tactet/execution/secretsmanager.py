@@ -7,53 +7,68 @@ import os
 import re
 import time
 
-from tactet.common.exceptions import ShowMessage
+from tactet.common.exceptions import ShowMessage, error_message
+from tactet.common.mylogger import MyLogger
 from tactet.execution.hooks import Hooks
 from tactet.models.systemconfig import AgentSecretsModel, SecretSource, SecretConversionOptions
-
-SecretCache = dict[str, tuple[str, float | None]]
 
 
 class SecretsManager:
 
-    def __init__(self, model: AgentSecretsModel, cache: SecretCache):
+    def __init__(self, model: AgentSecretsModel):
         self._model = model
-        self._cache = cache
-        self._fetched: dict[str, str] = {}
-        self._failed: dict[str, ShowMessage] = {}
+        self._values: dict[str, str] = {}
+        self._missing: dict[str, str] = {}
+        self._expires: float | None = 0
 
     def __getitem__(self, name: str) -> str:
-        if not name:
-            raise ShowMessage("sys.secret called without a valid name")
-        if name in self._fetched:
-            return self._fetched[name]
-        cached = self._cached(name)
-        if cached is not None:
-            self._fetched[name] = cached
-            return cached
-        if self._model.secretSource == SecretSource.vault:
-            if name in self._failed:
-                raise self._failed[name]
-            raise ShowMessage(f"Secret {name!r} was not fetched before the agent ran, and a vault secret cannot be "
-                              f"read while it runs.")
-        self._fetched[name] = self._keep(name, self._read_local(name))
-        return self._fetched[name]
+        if name in self._values:
+            return self._values[name]
+        if name in self._missing:
+            raise ShowMessage(self._missing[name])
+        raise ShowMessage(f"Secret {name!r} is not declared in the secrets settings.")
+
+    def report_missing(self) -> None:
+        if not self._missing:
+            return
+        message = (f"These declared secrets were not found on this agent server, so agents cannot read "
+                   f"them here: {', '.join(repr(name) for name in self._missing)}")
+        if not self._model.requireOnEveryServer:
+            MyLogger.info(message)
+            return
+        MyLogger.error(message)
+        from tactet.common.rest_call import RestCall
+        RestCall.report_error_once("Some declared secrets were not found on this agent server.")
+
+    def names(self) -> list[str]:
+        return list(self._model.names)
+
+    def has(self, name: str) -> bool:
+        return name in self._values
 
     def known(self) -> dict[str, str]:
-        return dict(self._fetched)
+        return dict(self._values)
 
-    async def prefetch(self, names: list[str]) -> None:
-        for name in names:
-            if name in self._fetched:
-                continue
-            cached = self._cached(name)
-            if cached is not None:
-                self._fetched[name] = cached
-                continue
+    def missing(self) -> list[str]:
+        return list(self._missing)
+
+    async def load(self) -> None:
+        values: dict[str, str] = {}
+        missing: dict[str, str] = {}
+        for name in self._model.names:
             try:
-                self._fetched[name] = self._keep(name, await self.fetch(name))
+                values[name] = await self.fetch(name)
             except ShowMessage as e:
-                self._failed[name] = e
+                missing[name] = e.message()
+            except Exception as e:
+                missing[name] = f"Secret {name!r} could not be read: {error_message(e)}"
+        self._values, self._missing = values, missing
+        minutes = self._model.cacheMinutes
+        self._expires = None if minutes < 0 else time.monotonic() + minutes * 60
+
+    async def refresh(self) -> None:
+        if self._expires is not None and self._expires <= time.monotonic():
+            await self.load()
 
     async def fetch(self, name: str) -> str:
         if self._model.secretSource == SecretSource.vault:
@@ -64,22 +79,6 @@ class SecretsManager:
                 raise ShowMessage(f"Secret {name!r} not found")
             return str(value)
         return self._read_local(name)
-
-    def _cached(self, name: str) -> str | None:
-        entry = self._cache.get(name)
-        if entry is None:
-            return None
-        value, expires = entry
-        if expires is not None and expires <= time.monotonic():
-            self._cache.pop(name, None)
-            return None
-        return value
-
-    def _keep(self, name: str, value: str) -> str:
-        minutes = self._model.cacheMinutes
-        if minutes != 0:
-            self._cache[name] = (value, None if minutes < 0 else time.monotonic() + minutes * 60)
-        return value
 
     def _transformed(self, name: str) -> str:
         transform = self._model.transform

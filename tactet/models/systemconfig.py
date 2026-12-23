@@ -243,9 +243,20 @@ class SecretSource(StrEnum):
     vault = auto()
 
 
+SecretName = Annotated[str, Field(min_length=1)]
+
+
+def _unique_names(names: list[str]) -> list[str]:
+    if len(names) != len(set(names)):
+        raise ValueError("each secret name may appear only once")
+    return names
+
+
 class AgentSecretsModel(BaseModel):
     type: Literal[SystemConfigPart.secrets] = Field(default=SystemConfigPart.secrets, title="Config part", description="Identifies which configuration part this is.")
-    secretSource: SecretSource = Field(default=SecretSource.env, title="Secrets source", description="Where secrets are read from. A secret an agent or a profile reads is fetched before it is used.")
+    secretSource: SecretSource = Field(default=SecretSource.env, title="Secrets source", description="Where secrets are read from. Every declared secret is loaded when the agent server starts, when these settings change and when the cache expires.")
+    names: Annotated[list[SecretName], AfterValidator(_unique_names)] = Field(default_factory=list, title="Secret names", description="The secrets agents and profiles may read, by the NAME written in sys.secret.NAME or sys.secret['NAME'], before the name transform. A name not on this list cannot be read.")
+    requireOnEveryServer: bool = Field(default=True, title="Required on every server", description="Whether every agent server of this account must have every declared secret. When on, an agent server that lacks one reports it as an error. Turn it off when different agent servers deliberately hold different secrets, for example one per department during development.")
     transform: SecretTransformModel | None = Field(default=None, title="Name transform", description="Applied to a secret's name before the environment variable is read or the file is opened.")
     cacheMinutes: int = Field(
         default=60,

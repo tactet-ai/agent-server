@@ -41,7 +41,6 @@ class LlmCall:
         llmreq.retries = model_config.retries
         llmreq.maxTokens = model_config.maxTokens
 
-        await executor.secrets.prefetch(model_config.secretsUsed)
         url = await executor.eval_expr(task, f"{path}.profile.{llm_name}.url", model_config.url, ExpectedType.strt)
         llmreq.url, url_params = split_query(url)
         llmreq.headers = await executor.eval_expr(task, f"{path}.profile.{llm_name}.headers", model_config.headers, ExpectedType.dictstrt)

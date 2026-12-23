@@ -104,7 +104,7 @@ async def getUserProfile(request: Request) -> UserProfileResponseModel:
                   description="Gets the turns of a past conversation, for when the user opens one from their list.",
                   )
 async def getConversation(item: ConversationRequestModel, request: Request) -> GetConversationResponseModel:
-    stored = await RestCall.get_state(request, item.convid)
+    stored, _ = await RestCall.get_state(request, item.convid)
     state = await Encryptor.decrypt(request, Runtime.current(), stored) if stored else None
     if state:
         agent_state = ConversationState.model_validate_json(state)

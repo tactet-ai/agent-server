@@ -23,7 +23,6 @@ from tactet.execution.hooks import Hooks
 from tactet.execution.conversationrun import ConversationRun, ExecStartResponseModel
 from tactet.execution.runref import RunRef
 from tactet.execution.runtime import Runtime, RuntimeState
-from tactet.execution.secretsmanager import SecretsManager
 from tactet.execution.streamiter import StreamIter, StreamDraftReturn
 from tactet.models.configtypes import AgentName, AgentTag, AgentMaxTime, AgentMaxCost, SafeName, GroupName
 from tactet.models.promptmodels import AgentPromptModel
@@ -165,7 +164,7 @@ class CreateDraftFromAgentResponseModel(BaseResponseModel):
     draftid: str = Field(default="", description="Identifier of the draft, which for a draft of an existing agent is the agent name.")
 
 
-@dev_router.post("/createDraftFromAgent", response_model=CreateDraftFromAgentResponseModel, summary="Create a draft for an existing agent", description="Creates a draft to make changes to an existing agent, and returns its draftid (the agent name). Succeeds whether the draft was created or already existed. A developer is refused when the agent reads a secret directly; that needs the development lead role or above.")
+@dev_router.post("/createDraftFromAgent", response_model=CreateDraftFromAgentResponseModel, summary="Create a draft for an existing agent", description="Creates a draft to make changes to an existing agent, and returns its draftid (the agent name). Succeeds whether the draft was created or already existed.")
 async def createDraftFromAgent(item: AgentNameModel, request: Request) -> CreateDraftFromAgentResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return CreateDraftFromAgentResponseModel.model_validate(ret)
@@ -429,7 +428,7 @@ async def deleteDescriptor(item: AgentNameModel, request: Request) -> BaseRespon
 # ----- audit log and docs -----
 
 class AuditLogModel(BaseModel):
-    data: dict[str, JsonValue] = Field(..., description="What happened, as structured values rather than a sentence. Keys come from a fixed vocabulary: agent, agentVersion, part, name, action, old, new, fields, added, removed, reason, email, event, node, configName, version, message. A configuration change reports field names only, except the allowlist, which reports the entries added and removed. Render the text to show the user from the entry type and these values.")
+    data: dict[str, JsonValue] = Field(..., description="What happened, as structured values rather than a sentence. Keys come from a fixed vocabulary: agent, agentVersion, part, name, action, old, new, fields, added, removed, reason, email, event, node, configName, version, message. A configuration change reports field names only, except the allowlist and the secrets settings, which also report the entries or secret names added and removed. Render the text to show the user from the entry type and these values.")
     entryType: AuditEntryType | str | None = Field(default=None, description="What the entry is about. An entry of a type that is no longer written is returned with its old type name.")
     userEmail: str = Field(default="", description="Email of the user whose action created the entry. Empty if that user no longer exists or the entry came from an agent server.")
     userName: str = Field(default="", description="Name of the user whose action created the entry, or the name of the agent server for an agentServer entry.")
@@ -512,25 +511,11 @@ class ProfilesResponseModel(BaseResponseModel):
 @dev_router.post("/getProfiles", response_model=ProfilesResponseModel, summary="Get the configured profiles", description="Gets every configured profile, grouped by type (llm, api, mcp, db), each with its name and documentation. A profile that reads a secret this agent server cannot find is left out. Useful when writing agents that reference profiles.")
 async def getProfiles(item: EmptyRequestModel, request: Request) -> ProfilesResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
-    runtime = Runtime.current()
-    secrets = SecretsManager(runtime.secrets_model, runtime.secret_cache)
-    readable: dict[str, bool] = {}
-
-    async def can_read(name: str) -> bool:
-        if name not in readable:
-            try:
-                await secrets.fetch(name)
-                readable[name] = True
-            except ShowMessage:
-                readable[name] = False
-        return readable[name]
-
+    secrets = Runtime.current().secrets
+    await secrets.refresh()
     for part, profiles in (ret.get("profiles") or {}).items():
-        kept = []
-        for profile in profiles:
-            if all([await can_read(name) for name in profile.get("secretsUsed") or []]):
-                kept.append(profile)
-        ret["profiles"][part] = kept
+        ret["profiles"][part] = [profile for profile in profiles
+                                 if all(secrets.has(name) for name in profile.get("secretsUsed") or [])]
     return ProfilesResponseModel.model_validate(ret)
 
 
@@ -553,17 +538,9 @@ class DraftValidation(BaseModel):
 
 
 async def _environment_problems(results: list[ValidationResult], runtime: RuntimeState) -> list[ValidationResult]:
-    problems = []
-    secrets = SecretsManager(runtime.secrets_model, {})
-    for r in results:
-        if r.vtype == ValidationResultType.allowlistItem and r.detail not in runtime.allowlist.eval_allowlist:
-            problems.append(ValidationResult(vtype=r.vtype, path=r.path, detail=f"{r.detail!r} is not in the Allowlist."))
-        elif r.vtype == ValidationResultType.secret:
-            try:
-                await secrets.fetch(r.detail)
-            except ShowMessage:
-                problems.append(ValidationResult(vtype=r.vtype, path=r.path, detail=f"Secret {r.detail!r} was not found."))
-    return problems
+    return [ValidationResult(vtype=r.vtype, path=r.path, detail=f"{r.detail!r} is not in the Allowlist.")
+            for r in results
+            if r.vtype == ValidationResultType.allowlistItem and r.detail not in runtime.allowlist.eval_allowlist]
 
 async def _validate_draft_internal(item: ValidateDraftModel, request: Request, stream_iter: StreamIter | None,
                                 run_ref: RunRef | None = None)-> ValidateDraftResponseModel:
@@ -596,11 +573,10 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                 agent_exec = AgentExec.create_for_draft(draft.draftName, draft.agentTitle,
                                                         validate_response.draftAgentDefinition,
                                                         validate_response.maxTime, validate_response.maxCost,
-                                                        [r.detail for r in results if r.vtype == ValidationResultType.secret],
                                                         validate_response.agentPrompts, const)
                 if item.followup:
                     convid = validate_response.convid
-                    state = await RestCall.get_state(request, convid)
+                    state, generation = await RestCall.get_state(request, convid)
                     if not state:
                         stream_iter.trace(lambda: "Could not find the state.", TraceType.error)
                         vr.runtimeError = "Validation cannot be run on the follow-up request as the stored state could not be found."
@@ -608,13 +584,15 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                 else:
                     convid = validate_response.convid
                     state = None
+                    _, generation = await RestCall.get_state(request, convid)
                     item.inputs["request"] = draft.validationRequest
 
                 sr = ExecStartResponseModel(convid=convid,
                                             userEmail=validate_response.userEmail,
                                             configUpdatedAt=validate_response.configUpdatedAt,
                                             isValidationRun=True)
-                run = await ConversationRun.create(request, sr, item.inputs, agent_exec, stream_iter, state, run_ref)
+                run = await ConversationRun.create(request, sr, item.inputs, agent_exec, stream_iter, state, run_ref,
+                                                   state_generation=generation)
                 if run.no_open_question:
                     vr.runtimeError = Config.user_message.noOpenQuestion
                     return vr

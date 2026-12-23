@@ -99,7 +99,6 @@ class ApiCommand(CommandExec):
         if not profile:
             raise ShowMessage(f"API profile {profile_name} not found")
         pool_name = profile.connectionPoolName
-        await executor.secrets.prefetch(profile.secretsUsed)
         url = await executor.eval_expr(function, f"{path}.profile.{profile_name}.url", profile.url, ExpectedType.strt)
         url, base_params = split_query(url)
         command_path_params: dict[str, JsonValue] = {}

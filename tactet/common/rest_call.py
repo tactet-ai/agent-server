@@ -107,14 +107,14 @@ class RestCall:
         return d
 
     @classmethod
-    async def get_state(cls, request: Request, convid: str) -> str:
+    async def get_state(cls, request: Request, convid: str) -> tuple[str, int]:
         try:
             d = await cls.call_method(request, "getState", {"convid": convid})
         except ErrorFromCloudException as e:
             if e.status_code == 404:
-                return ""
+                return "", 0
             raise
-        return d.get("state") or ""
+        return d.get("state") or "", d.get("stateGeneration") or 0
 
     _reported: set[str] = set()
     _report_tasks: set[asyncio.Task] = set()

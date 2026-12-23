@@ -93,7 +93,7 @@ class AskCommand(CommandExec):
 
     async def extract(self, inv: CommandInvocation, executor: AgentExecutor, inputs: list[AskInputModel],
                       llm_name: str) -> dict[str, JsonValue]:
-        fields = [ai for ai in inputs if not ai.hidden and ai.type != "password"]
+        fields = [ai for ai in inputs if ai.type != "password"]
         if not fields:
             return {}
         prompt_name = getattr(inv.command_ns, AgentWords.prompt, None)
@@ -107,8 +107,6 @@ class AskCommand(CommandExec):
         values: dict[str, JsonValue] = {}
         for ai in fields:
             value = self.accepted(ai, args.get(ai.name))
-            if value is None and self.has_value(ai.default):
-                value = ai.default
             if value is not None:
                 values[ai.name] = value
         executor.stream_iter.trace(lambda: f"Read from the text: {SensitiveString.safe_json(values, executor.secrets.known())}",
@@ -135,7 +133,7 @@ class AskCommand(CommandExec):
             scope = executor.ask_answers
             answers = scope.get(ASK_KEY) if isinstance(scope, dict) else None
             answers = answers if isinstance(answers, dict) else {}
-            given = {ai.name: answers[ai.name] for ai in new_list if self.has_value(answers.get(ai.name))}
+            given = {ai.name: answers[ai.name] for ai in new_list if self.accepted(ai, answers.get(ai.name)) is not None}
             values.update(given)
             executor.stream_iter.trace(lambda: f"The user answered: {SensitiveString.safe_json(given, executor.secrets.known())}", TraceType.output, inv.path)
         else:
@@ -143,11 +141,11 @@ class AskCommand(CommandExec):
             if llm_name:
                 values = await self.extract(inv, executor, new_list, llm_name)
 
-        needed = [ai.name for ai in new_list if ai.required and not ai.hidden and ai.name not in values]
+        needed = [ai.name for ai in new_list if ai.required and ai.name not in values]
         if needed:
             kept = {ai.name: values[ai.name] for ai in new_list if ai.name in values and ai.type != "password"}
             shown = [ai for ai in new_list if ai.name not in kept]
-            executor.stream_iter.trace(lambda: f"Asking the user for {[ai.name for ai in shown if not ai.hidden]} "
+            executor.stream_iter.trace(lambda: f"Asking the user for {[ai.name for ai in shown]} "
                                                f"with the message {message!r}, because {needed} "
                                                f"{'still have' if node else 'have'} no value", TraceType.input, inv.path)
             raise AskException(node=AskCommandNode(values=kept), ask_input={ASK_KEY: AskInputsModel(inputs=shown, message=message)})

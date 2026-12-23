@@ -20,6 +20,9 @@ SafeStr = Annotated[
 
 maxMemoryLabelsPerAgent = 10
 
+IDENTIFIER_BODY = r"[A-Za-z](?:[A-Za-z0-9_]*[A-Za-z0-9])?"
+identifierPattern = rf"^{IDENTIFIER_BODY}$"
+
 
 class CommandName(StrEnum):
     api = auto()
@@ -118,7 +121,6 @@ class AgentTitleModel(BaseModel):
 
 class ValidationResultType(StrEnum):
     error = "error"
-    secret = "secret"
     allowlistItem = "allowlistItem"
     constItem = "constItem"
 
@@ -185,13 +187,12 @@ _RESERVED_INPUT_NAMES = {"request"}
 
 class AskInputModel(BaseModel):
     name: SafeStr = Field(..., title="Input name", description="The name of the input. The user's answer is returned under this name.", max_length=50,
-                      pattern=r"^[A-Za-z][A-Za-z0-9_]*[A-Za-z0-9]$", )
+                      pattern=identifierPattern, )
     type: Literal["str", "password", "text", "chooseOne", "chooseMany"] = Field(default="str", title="Input type", description="The kind of input control to show.")
     label: SafeStr | None = Field(default=None, title="Label", description="The label shown next to the input.", max_length=30)
     description: SafeStr = Field(default="", title="Input description", description="Help text shown to the user under the input.", max_length=80)
     options: list[SafeStr] = Field(default_factory=list, title="Options", description="The values the user chooses from, for chooseOne and chooseMany.")
     default: SafeStr | None = Field(default=None, title="Default value", description="The value the input starts with.")
-    hidden: bool = Field(default=False, title="Hidden", description="Sent back by the UI without being shown to the user.")
     required: bool = Field(default=True, title="Required", description="Whether the agent needs a value for this input. The agent asks again until every required input has one. An input that is not required may be left empty, and then holds None.")
 
     @field_validator("name")
@@ -212,6 +213,7 @@ class AgentExecResult(StrEnum):
     failCommand = "failCommand" # Agent ended with a fail command
     errorInAgent = "errorInAgent" # The agent failed: an error in the agent, a failed call to an outside system, the LLM cost limit was passed, a hook refused, or the state could not be saved
     unknownConversation = "unknownConversation" # Conversation is unknown or expired, answers were sent when no question is waiting for them, or the agent was updated since it asked
+    conversationChanged = "conversationChanged" # Another run saved this conversation after this run read it; this run's state and memories were not saved. Recorded by the cloud.
     timedOut = "timedOut" # Agent timed out, based on the max agent runtime setting
     stopped = "stopped" # User cancelled the agent execution
     mustLogin = "mustLogin" # Session timed out before or in the middle of an agent execution

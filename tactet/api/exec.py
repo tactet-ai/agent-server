@@ -108,14 +108,14 @@ async def _exec_agent_internal(item: ExecuteAgentModel, request: Request, iter1:
         if not convid and not ConversationRun.has_request(item.inputs):
             raise UnknownConversation(Config.user_message.noOpenQuestion)
         if convid:
-            state, start_agent_response = await asyncio.gather(
+            (state, generation), start_agent_response = await asyncio.gather(
                 RestCall.get_state(request, convid),
                         RestCall.passthrough_method(request, "startAgentExec",
                                                     {"isNewConv": False, "agentName": agent_name}))
             if not state:
                 raise UnknownConversation(Config.user_message.conversationExpired)
         else:
-            state = None
+            state, generation = None, 0
             start_agent_response = await RestCall.passthrough_method(request, "startAgentExec",
                                                                 {"isNewConv": True, "agentName": agent_name})
         srm = ExecStartResponseModel.model_validate(start_agent_response)
@@ -125,7 +125,7 @@ async def _exec_agent_internal(item: ExecuteAgentModel, request: Request, iter1:
 
         agent_exec = await Runtime.get_agent(request, agent_name)
         run = await ConversationRun.create(request, srm, item.inputs, agent_exec, iter1, state, run_ref,
-                                           item.transient)
+                                           item.transient, generation)
         if run.no_open_question:
             raise UnknownConversation(Config.user_message.noOpenQuestion)
         if run.paused_on_older_version:

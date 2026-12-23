@@ -21,13 +21,13 @@ from tactet.execution.agentexec import AgentExec
 from tactet.execution.allowlist import Allowlist
 from tactet.execution.hooks import Hooks
 from tactet.execution.network import Network
-from tactet.execution.secretsmanager import SecretCache
+from tactet.execution.secretsmanager import SecretsManager
 from tactet.llm.llmcontext import AllLlmContexts
 from tactet.models.configtypes import AuthMethod, SystemConfigPart, AgentConfigPart
 from tactet.models.schemaobjects import ServiceLevel
 from tactet.models.systemconfig import AgentValidationModel, CompileOptions, ApiServerModel, DbConnectionModel, \
     McpServerModel, AgentRuntime, \
-    LlmModel, NamedBaseModel, AgentSecretsModel, EncryptionModel, \
+    LlmModel, NamedBaseModel, EncryptionModel, \
     AgentConfigModelUnion, ApiConnectionPoolsModel, SysVar
 
 C = TypeVar("C", bound=BaseModel)
@@ -43,8 +43,7 @@ class RuntimeState:
         self.config_update_at: int
         self.validation: AgentValidationModel
         self.compile_options: CompileOptions
-        self.secrets_model: AgentSecretsModel
-        self.secret_cache: SecretCache = {}
+        self.secrets: SecretsManager
         self.encryption_model: EncryptionModel
         self.allowlist: Allowlist
         self.sysvar: SysVar
@@ -78,10 +77,11 @@ class RuntimeState:
             RestCall.report_error_once("Some allowlist entries could not be loaded on this agent server.")
 
         if SystemConfigPart.secrets in ar.updatedSystemConfigs:
-            self.secrets_model = self._d2m(ar, SystemConfigPart.secrets)
+            self.secrets = SecretsManager(self._d2m(ar, SystemConfigPart.secrets))
+            await self.secrets.load()
+            self.secrets.report_missing()
         else:
-            self.secrets_model = prev.secrets_model
-            self.secret_cache = prev.secret_cache
+            self.secrets = prev.secrets
 
         if SystemConfigPart.apiConnectionPools in ar.updatedSystemConfigs:
             api_connection_pools: ApiConnectionPoolsModel = self._d2m(ar, SystemConfigPart.apiConnectionPools)
@@ -282,7 +282,7 @@ class Runtime:
                 const = await AgentExec.decrypt_const(request, cls.current(), name, obj.get("const"))
                 agent = AgentExec(obj.get("agentName"), obj.get("agentTitle"),
                                   obj.get("agentVersion"), obj.get("agentDefinition"),
-                                  obj.get("maxTime"), obj.get("maxCost"), obj.get("secretsUsed"),
+                                  obj.get("maxTime"), obj.get("maxCost"),
                                   obj.get("lastChanged") or 0, obj.get("agentPrompts"), const)
                 cls._agents[name] = agent
             return agent

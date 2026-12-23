@@ -24,7 +24,6 @@ class DbCommand(CommandExec):
         if not profile_config:
             raise ShowMessage(f"Unknown database profile {profile_name}")
         connection_pool = profile_config.connectionPool
-        await executor.secrets.prefetch(profile_config.secretsUsed)
         connection_string = await executor.eval_expr(function, f"{path}.profile.{profile_name}.connectionString", profile_config.connectionString, ExpectedType.strt)
         if not connection_string:
             raise ShowMessage(f"Database profile {profile_name} does not specify a connection string")
