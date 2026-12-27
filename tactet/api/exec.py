@@ -47,7 +47,7 @@ class SearchResponseModel(BaseResponseModel): # Sent straight to the UI
                                           description="The agent that fits the request, or null when no agent fits.")
 
 @exec_router.post("/search", response_model=SearchResponseModel, summary="Search for agents",
-                  description="Finds the agent that best matches the request.")
+                  description="Finds the agent that fits the request, if one does.")
 async def search(item: SearchModel, request: Request) -> SearchResponseModel:
     ret = await RestCall.passthrough_method(request, "search", {"request": cloud_search_request(item.request),
                                                                 "tag": item.tag if item.tag is not None else ""})

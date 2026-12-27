@@ -413,7 +413,7 @@ class PublishDescriptorResponseModel(BaseResponseModel):
 
 
 @dev_router.post("/publishDescriptor", response_model=PublishDescriptorResponseModel, summary="Publish an agent descriptor",
-                 description="Publish an agent descriptor and index it for search. The call returns when indexing is done, usually in about 15 seconds. A second call for the same agent while one is running is refused.")
+                 description="Publish an agent descriptor and index it for search. A description shorter than the minimum length is refused with descriptionTooShort, whose message states the minimum. The call returns when indexing is done, usually in about 15 seconds. A second call for the same agent while one is running is refused.")
 async def publishDescriptor(item: PublishDescriptorModel, request: Request) -> PublishDescriptorResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return PublishDescriptorResponseModel.model_validate(ret)
