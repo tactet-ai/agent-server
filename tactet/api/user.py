@@ -15,7 +15,7 @@ from tactet.execution.conversationrun import ConversationRun
 from tactet.execution.agent_state import AgentOutput, ConversationState
 from tactet.execution.encryptor import Encryptor
 from tactet.execution.runtime import Runtime
-from tactet.models.apimodels import BaseResponseModel, ConvId, EmptyRequestModel, PagedRequestModel, RequestModel
+from tactet.models.apimodels import AskBlocks, BaseResponseModel, ConvId, EmptyRequestModel, PagedRequestModel, RequestModel
 from tactet.models.schemaobjects import AgentExecResult, SearchHistoryModel, UiPrefModel, UserRole
 
 user_router = APIRouter(prefix="/api/user", tags=["user"])
@@ -47,6 +47,7 @@ class ConversationElementModel(BaseModel):
     response: AgentOutput = Field(..., description="The response from the agent")
     resultCode: str = Field(..., description="How this turn ended: 'success' if the agent finished it, or 'ask' if the agent paused to ask the user for input. Those are the only two ways a turn is kept in a conversation.")
     respondedAt: int = Field(..., description="The time the agent responded in epoch milliseconds.", json_schema_extra={"format": "int64"})
+    askInput: AskBlocks | None = Field(default=None, title="Requested input", description="Set on a turn that is still waiting for answers: the questions the agent asked, in the same form execAgent returns them. Send the answers in the next execAgent call on this conversation. It is null on a turn the person moved on from or answered.")
 
 
 class GetConversationResponseModel(BaseResponseModel):
@@ -112,7 +113,8 @@ async def getConversation(item: ConversationRequestModel, request: Request) -> G
         for run in agent_state.runs:
             result_code = AgentExecResult.ask if run.callstack else AgentExecResult.success
             conversation.append(ConversationElementModel(request=run.inputs.get("request", ''), response=run.output,
-                                                        resultCode=result_code, respondedAt=run.execAt))
+                                                        resultCode=result_code, respondedAt=run.execAt,
+                                                        askInput=run.askInput if run.callstack else None))
         return GetConversationResponseModel(convid=item.convid, conversation=conversation, success=True)
     else:
         raise ShowMessage("Could not get this conversation. It probably expired.", Config.user_message.conversationExpired)

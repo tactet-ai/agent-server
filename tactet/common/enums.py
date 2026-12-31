@@ -106,6 +106,7 @@ class AgentWords(CaseSensitiveStrEnum):
     tasks = auto()
     temperature = auto()
     then = auto()
+    thisAgentOnly = auto()
     timeout = auto()
     title = auto()
     toolCallMode = auto()

@@ -8,7 +8,7 @@ from __future__ import annotations
 from pydantic import JsonValue, BaseModel, Field
 
 from .configtypes import FunctionName
-from .schemaobjects import FunctionArgModel, CommandName, VarNamespace
+from .schemaobjects import FunctionArgModel, CommandName, VarNamespace, commandLabelDelimiter
 
 
 class SetVariable(BaseModel):
@@ -46,12 +46,14 @@ class CommandExecModel(BaseModel):
     def get_vars(self) -> list[SetVariable]:
         return self.variables if self.variables else []
 
+    def key(self) -> str:
+        return f"{self.name}{commandLabelDelimiter}{self.suffix}" if self.suffix else self.name
+
     def qn(self):
-        v = f"{self.name}.{self.suffix}" if self.suffix else self.name
-        return f"'{v}'"
+        return f"'{self.key()}'"
 
     def pn(self):
-        return f"'{self.name}.{self.suffix}'" if self.suffix else self.name
+        return self.key()
 
 class CommandList(BaseModel):
     name: str

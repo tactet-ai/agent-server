@@ -39,10 +39,13 @@ class MemoryCommand(CommandExec):
             return None
 
         params: dict[str, JsonValue] = {AgentWords.query: query}
-        for key, expected in ((AgentWords.agentName, ExpectedType.strt),
-                              (AgentWords.label, ExpectedType.strt),
+        if executor.param(function, command, command_ns, AgentWords.thisAgentOnly, ExpectedType.boolt):
+            params[AgentWords.agentName] = executor.agent_name
+        for key, expected in ((AgentWords.label, ExpectedType.strt),
                               (AgentWords.limit, ExpectedType.intt)):
             value = executor.param(function, command, command_ns, key, expected)
+            if key == AgentWords.limit and value is not None and not 1 <= value <= 25:
+                raise ShowMessage(f"In function {function.name!r}, command {command.qn()}, 'limit' must be from 1 to 25, not {value}")
             if value:
                 params[key] = value
         executor.stream_iter.trace(lambda: f"Searching the user's memory with {params}", TraceType.input, inv.path)

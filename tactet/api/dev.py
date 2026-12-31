@@ -15,7 +15,7 @@ from tactet.api.exec import stop_when_client_leaves
 from tactet.config.config import Config
 from tactet.common.enums import TraceType
 from tactet.common.rest_call import RestCall
-from tactet.common.exceptions import ShowMessage, error_message
+from tactet.common.exceptions import ErrorFromCloudException, ShowMessage, error_message
 from tactet.common.sensitivestring import SensitiveString
 from tactet.execution.agentexec import AgentExec
 from tactet.execution.encryptor import Encryptor
@@ -27,10 +27,10 @@ from tactet.execution.streamiter import StreamIter, StreamDraftReturn
 from tactet.models.configtypes import AgentName, AgentTag, AgentMaxTime, AgentMaxCost, SafeName, GroupName
 from tactet.models.promptmodels import AgentPromptModel
 from tactet.models.apimodels import AgentTitle, BaseResponseModel, \
-    DraftResponseModel, EmptyRequestModel, PagedRequestModel, ReportWindow, RequestModel, DocsQuestion, \
+    DraftResponseModel, EmptyRequestModel, ErrorResponseModel, PagedRequestModel, ReportWindow, RequestModel, DocsQuestion, \
     ValidateDraftResponseModel
-from tactet.models.schemaobjects import AgentExecResult, AgentType, DescriptorModel, AuditEntryType, \
-    ValidationResult, ValidationResults, ValidationResultType
+from tactet.models.schemaobjects import AgentExecResult, AgentType, DescriptorModel, UpdateDescriptorModel, \
+    AuditEntryType, ValidationResult, ValidationResults, ValidationResultType
 
 dev_router = APIRouter(prefix="/api/dev", tags=["dev"])
 
@@ -233,10 +233,11 @@ class DraftHelpModel(RequestModel):
 
 class DraftHelpResponseModel(BaseResponseModel):
     agentDefinition: AgentType = Field(default="", description="An agent outline for the developer to finish. Nothing is saved: keep it by sending it to saveDraftNew or saveDraftAgent.")
+    agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, title="New prompts", description="The prompts the outline's llm commands name that the draft does not have yet, by name. It never holds a name the draft already has, and is empty when every llm command names an existing prompt. Nothing is saved: to keep them, send them with the outline, merged with the draft's current prompts, since agentPrompts in a save replaces the whole set.")
 
 
 @dev_router.post("/draftHelp", response_model=DraftHelpResponseModel, summary="Write an agent outline",
-                 description="Writes an agent outline from a description of what it should do. The outline is returned, not saved, and a developer completes it: anything specific to your own systems, such as SQL or an API path, is left for you to fill in.")
+                 description="Writes an agent outline from a description of what it should do, with any new prompts its llm commands need. Both are returned, not saved, and a developer completes it: anything specific to your own systems, such as SQL or an API path, is left for you to fill in.")
 async def draftHelp(item: DraftHelpModel, request: Request) -> DraftHelpResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return DraftHelpResponseModel.model_validate(ret)
@@ -404,7 +405,7 @@ async def deleteAgent(item: AgentNameModel, request: Request) -> BaseResponseMod
 
 class PublishDescriptorModel(RequestModel):
     agentName: AgentName
-    descriptor: DescriptorModel
+    descriptor: UpdateDescriptorModel
     descriptorVersion: int = 0
 
 
@@ -413,7 +414,7 @@ class PublishDescriptorResponseModel(BaseResponseModel):
 
 
 @dev_router.post("/publishDescriptor", response_model=PublishDescriptorResponseModel, summary="Publish an agent descriptor",
-                 description="Publish an agent descriptor and index it for search. A description shorter than the minimum length is refused with descriptionTooShort, whose message states the minimum. The call returns when indexing is done, usually in about 15 seconds. A second call for the same agent while one is running is refused.")
+                 description="Publish an agent descriptor and index it for search. The description must be 100 to 5000 characters after spaces at either end are removed; this is checked only here, never when a description is read. The call returns when indexing is done, usually in about 15 seconds. A second call for the same agent while one is running is refused.")
 async def publishDescriptor(item: PublishDescriptorModel, request: Request) -> PublishDescriptorResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return PublishDescriptorResponseModel.model_validate(ret)
@@ -428,7 +429,7 @@ async def deleteDescriptor(item: AgentNameModel, request: Request) -> BaseRespon
 # ----- audit log and docs -----
 
 class AuditLogModel(BaseModel):
-    data: dict[str, JsonValue] = Field(..., description="What happened, as structured values rather than a sentence. Keys come from a fixed vocabulary: agent, agentVersion, part, name, action, old, new, fields, added, removed, reason, email, event, node, configName, version, message. A configuration change reports field names only, except the allowlist and the secrets settings, which also report the entries or secret names added and removed. Render the text to show the user from the entry type and these values.")
+    data: dict[str, JsonValue] = Field(..., description="What happened, as structured values rather than a sentence. Keys come from a fixed vocabulary: agent, agentVersion, part, name, action, old, new, fields, added, removed, count, reason, email, event, node, configName, version, message. A configuration change reports field names only, except the allowlist and the secrets settings, which also report the entries or secret names added and removed. Render the text to show the user from the entry type and these values.")
     entryType: AuditEntryType | str | None = Field(default=None, description="What the entry is about. An entry of a type that is no longer written is returned with its old type name.")
     userEmail: str = Field(default="", description="Email of the user whose action created the entry. Empty if that user no longer exists or the entry came from an agent server.")
     userName: str = Field(default="", description="Name of the user whose action created the entry, or the name of the agent server for an agentServer entry.")
@@ -600,6 +601,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                 vr.resultCode = earm.resultCode
                 vr.convid = earm.convid
                 vr.agentName = earm.agentName
+                vr.agentTitle = earm.agentTitle
                 vr.askInput = earm.askInput
                 if not stream_iter.is_real:
                     vr.output = earm.output
@@ -613,6 +615,10 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                     vr.runtimeError = earm.error.message if earm.error else None
             elif not vr.validationErrors:
                 vr.runtimeError = "Must specify a request to validate a draft."
+    except ErrorFromCloudException as e:
+        vr.success = False
+        vr.resultCode = AgentExecResult.mustLogin.name if e.status_code == 401 else AgentExecResult.callFailed
+        vr.error = ErrorResponseModel(message=e.detail)
     except Exception as exc:
         detail = SensitiveString.safe_text(str(exc))
         name = type(exc).__name__

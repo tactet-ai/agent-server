@@ -99,15 +99,16 @@ class DraftResponseModel(BaseResponseModel):
 
 
 AskBlocks = dict[str, dict[str, Any] | AskInputsModel]
-ASK_KEY = "ask_"
+ASK_KEY = "main"
 
 
 class ExecAgentResponseModel(BaseResponseModel):
     convid: str | None = Field(default=None, description="Identifier of this conversation. Send it back to continue the conversation.", title="Conversation id")
     agentName: str | None = Field(default=None, description="The name of the agent that was executed.", title="Agent name")
+    agentTitle: str | None = Field(default=None, description="The title of the agent that was executed, to show to the user.", title="Agent title")
     output: AgentOutput | None = Field(default=None, description="The agent's output. Set only when the agent was called without streaming.", title="Output")
     resultCode: str = Field(default="", description="How the agent run ended.", title="Result code")
-    askInput: AskBlocks | None = Field(default=None, description="Set when the agent paused to ask the user for input, as blocks keyed by the parallel branch that asked, or by 'ask_' for an agent that asked outside a parallel command. A block has a message and a list of inputs; a branch that itself ran a parallel command has blocks nested under its key. Send the answers as the inputs of the next call on this conversation, under the same keys, as one dictionary of input name to answer per block.", title="Requested input")
+    askInput: AskBlocks | None = Field(default=None, description="Set when the agent paused to ask the user for input, as blocks keyed by the function whose run is waiting: the parallel branch that asked, or 'main' for an agent that asked outside a parallel command. A block has a message and a list of inputs; a branch that itself ran a parallel command has blocks nested under its key. Send the answers as the inputs of the next call on this conversation, under the same keys, as one dictionary of input name to answer per block.", title="Requested input")
 
 class ValidateDraftResponseModel(ExecAgentResponseModel):
     draftid: str = Field(..., description="The draft that was validated.", title="Draft id")

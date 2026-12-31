@@ -23,7 +23,7 @@ class SecretsUsedModel(BaseModel):
 
 class NamedBaseModel(BaseModel):
     name: ProfileName = Field(..., title="Name", description="The name this profile is referred to by, in agents and in other configuration.")
-    doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this profile. They are returned with the list of profiles and given to Draft with AI, so write what the profile is for.")
+    doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this profile. They are returned with the list of profiles and given to Build with AI, so write what the profile is for.")
 
 class TimeoutModel(BaseModel):
     connect: float = Field(default=10.0, title="Connection timeout (seconds)", description="How long to wait to establish the TCP/TLS connection, in seconds.")
@@ -186,7 +186,7 @@ SafeMcpName = Annotated[
 class McpServerModel(SecretsUsedModel):
     type: Literal[AgentConfigPart.mcp] = Field(default=AgentConfigPart.mcp, title="Config part", description="Identifies which configuration part this is.")
     name: SafeMcpName = Field(..., title="Name", description="The name agents use to refer to this MCP server.")
-    doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this server. They are returned with the list of profiles and given to Draft with AI, so write what the server is for.")
+    doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this server. They are returned with the list of profiles and given to Build with AI, so write what the server is for.")
     url: ExprString = Field(
         ...,
         title="Server URL",
@@ -256,7 +256,7 @@ class AgentSecretsModel(BaseModel):
     type: Literal[SystemConfigPart.secrets] = Field(default=SystemConfigPart.secrets, title="Config part", description="Identifies which configuration part this is.")
     secretSource: SecretSource = Field(default=SecretSource.env, title="Secrets source", description="Where secrets are read from. Every declared secret is loaded when the agent server starts, when these settings change and when the cache expires.")
     names: Annotated[list[SecretName], AfterValidator(_unique_names)] = Field(default_factory=list, title="Secret names", description="The secrets agents and profiles may read, by the NAME written in sys.secret.NAME or sys.secret['NAME'], before the name transform. A name not on this list cannot be read.")
-    requireOnEveryServer: bool = Field(default=True, title="Required on every server", description="Whether every agent server of this account must have every declared secret. When on, an agent server that lacks one reports it as an error. Turn it off when different agent servers deliberately hold different secrets, for example one per department during development.")
+    requireOnEveryServer: bool = Field(default=False, title="Required on every server", description="Whether every agent server of this account must have every declared secret. When on, an agent server that lacks one reports it as an error. Turn it off when different agent servers deliberately hold different secrets, for example one per department during development.")
     transform: SecretTransformModel | None = Field(default=None, title="Name transform", description="Applied to a secret's name before the environment variable is read or the file is opened.")
     cacheMinutes: int = Field(
         default=60,
@@ -332,8 +332,8 @@ class BuiltinAuthModel(BaseModel):
     )
 
 class SsoProvisioning(StrEnum):
-    reject = auto()      # refuse the sign-in; an administrator adds people first
-    createUser = "createUser"   # create them with the 'user' role
+    reject = auto()
+    createUser = "createUser"
 
 
 class SsoGroups(StrEnum):
@@ -380,10 +380,10 @@ class AuthModel(BaseModel):
 
 
 class SysVariables(StrEnum):
-    userEmail = "userEmail"  # Email of the user.
-    userSession = "userSession" # A hashed value of the session ID of the user in the agent server. This can be used to store data that is specific to the current user session.
-    serverIp = "serverIp" # IP address of the agent server as seen by the cloud service. This can be used in logging server specific activity.
-    cookies = "cookies" # User cookies in the request. This can expose the raw session ID of the user and other such secret values. This needs to be used carefully.
+    userEmail = "userEmail"
+    userSession = "userSession"
+    serverIp = "serverIp"
+    cookies = "cookies"
 
 
 class SysVar(BaseModel):

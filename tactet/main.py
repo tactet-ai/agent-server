@@ -43,6 +43,25 @@ from tactet.models.apimodels import BaseResponseModel, ErrorResponseModel
 
 _DEFAULT_PORT = 9020
 _UI_DIR = Path(__file__).resolve().parent / "ui"
+_HELP = f"""Usage: tactet [OPTIONS]
+
+Runs the Tactet agent server. The UI is at http://127.0.0.1:{_DEFAULT_PORT}/ui and the OpenAPI
+schema at /openapi.json.
+
+Set one of these before starting it:
+  TACTET_LICENSE_KEY        your license key
+  TACTET_LICENSE_KEY_FILE   path to a file that holds your license key
+
+For OpenAI, Anthropic or Gemini models, also set OPENAI_API_KEY, ANTHROPIC_API_KEY or
+GEMINI_API_KEY. Self-hosted models (Ollama, vLLM, SGLang) need no key.
+
+Options:
+  --port INTEGER   Port to listen on (default {_DEFAULT_PORT}).
+  --host TEXT      Address to listen on (default 127.0.0.1).
+  -h, --help       Show this message and exit.
+
+Other uvicorn options are accepted, except --reload, --factory and --workers.
+Documentation: https://tactet.com/docs/index.html"""
 
 
 def _ui_available() -> bool:
@@ -300,6 +319,10 @@ def cli():
         "--factory",
         "--workers"
     }
+
+    if any(a in ("-h", "--help") for a in sys.argv[1:]):
+        print(_HELP)
+        return
 
     disallowed = [a for a in sys.argv[1:] if a.split("=", 1)[0] in _DISALLOWED]
     if disallowed:

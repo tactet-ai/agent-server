@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum, auto
 from typing import Literal, Annotated
 
@@ -12,16 +13,27 @@ from pydantic import BaseModel, Field, field_validator, StringConstraints
 
 AgentType = str
 
+safeStrMaxLength = 100
+askLabelMaxLength = 30
+askNameMaxLength = 50
+askDescriptionMaxLength = 80
+
+_NOT_AN_EXPRESSION = StringConstraints(pattern=r"^(?:\s*(?:[^{\s][\s\S]*)?|[\s\S]*[^\s}]\s*)$")
+
 SafeStr = Annotated[
     str,
-    StringConstraints(pattern=r"^(?:\s*(?:[^{\s][\s\S]*)?|[\s\S]*[^\s}]\s*)$"),
-    Field(max_length=100),
+    _NOT_AN_EXPRESSION,
+    Field(max_length=safeStrMaxLength),
 ]
 
 maxMemoryLabelsPerAgent = 10
 
 IDENTIFIER_BODY = r"[A-Za-z](?:[A-Za-z0-9_]*[A-Za-z0-9])?"
 identifierPattern = rf"^{IDENTIFIER_BODY}$"
+
+AskInputName = Annotated[str, Field(max_length=askNameMaxLength, pattern=identifierPattern)]
+AskLabel = Annotated[str, _NOT_AN_EXPRESSION, Field(min_length=1, max_length=askLabelMaxLength)]
+AskDescription = Annotated[str, _NOT_AN_EXPRESSION, Field(max_length=askDescriptionMaxLength)]
 
 
 class CommandName(StrEnum):
@@ -32,26 +44,29 @@ class CommandName(StrEnum):
     memory = auto()
 
     ask = auto()
-    parallel = auto() # Runs several functions concurrently
+    parallel = auto()
 
     func = auto()
     ifv = "if"
     whilev = "while"
     forv = "for"
-    breakv = "break" # Break from the innermost loop. If outside loops, goes to the end of current list of commands.
-    continuev = "continue" # Continue to the next iteration of the innermost loop. If outside loops, goes to the end of current list of commands.
-    returnv = "return" # End this task and return a value
+    breakv = "break"
+    continuev = "continue"
+    returnv = "return"
 
-    progress = auto() # Include a progress element to the agent execution result stream
-    trace = auto() # Include a trace element to the agent execution result stream
-    log = auto() # Log from the agent server. These are not sent to Tactet Cloud.
-    output = auto() # When set, this value is used as the agent's output. Otherwise, the value returned by 'main' task is used. Setting this does not change the control flow.
+    progress = auto()
+    trace = auto()
+    log = auto()
+    output = auto()
 
-    end = auto() # Ends the agent successfully, saving its state
-    fail = auto() # Ends the agent with a failure message, and state is not saved
+    end = auto()
+    fail = auto()
 
-    var = auto() # Sets variables
+    var = auto()
 
+
+commandLabelDelimiter = "_"
+COMMAND_LABEL_PATTERN = r"[A-Za-z0-9](?:[A-Za-z0-9_]*[A-Za-z0-9])?"
 
 RESULT_PRODUCING_COMMANDS = frozenset({
     CommandName.api, CommandName.db, CommandName.llm,
@@ -59,11 +74,16 @@ RESULT_PRODUCING_COMMANDS = frozenset({
     CommandName.parallel,
 })
 
+resultErrorKey = "exc"
+
+RESULT_KEY_RE = re.compile(
+    rf"^(?:{'|'.join(sorted(c.value for c in RESULT_PRODUCING_COMMANDS))})"
+    rf"(?:{commandLabelDelimiter}{COMMAND_LABEL_PATTERN})?$")
+
 
 class ReadOnlyVariable(StrEnum):
     command = auto()
     result = auto()
-    exc = auto()
     sys = auto()
     agent = auto()
     conv = auto()
@@ -104,10 +124,19 @@ class UserRoleFacet(StrEnum):
     owner = auto()
     all = auto()
 
+minDescriptionLength = 100
+maxDescriptionLength = 5000
+
 class DescriptorModel(BaseModel):
-    description: str = Field(default="", title="Agent description",
-                             description="What this agent does. This determines how well an agent matches a request made by the user. An agent cannot be published with an empty description.",
-                            max_length=5000)
+    description: str = Field(
+        default="", title="Agent description",
+        description="What this agent does. This determines how well an agent matches a request made by the user. An agent cannot be published with an empty description.")
+
+class UpdateDescriptorModel(DescriptorModel):
+    description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=minDescriptionLength,
+                                                  max_length=maxDescriptionLength)] = Field(
+        default="", title="Agent description",
+        description="What this agent does. This determines how well an agent matches a request made by the user. An agent cannot be published with an empty description.")
 
 class SearchHistoryModel(BaseModel):
     convid: str = Field(..., title="Conversation id", description="Identifier of this conversation.")
@@ -154,9 +183,9 @@ type ContentPartApi = Annotated[TextPartApi | ImagePartApi, Field(discriminator=
 
 TYPE_EXPR_PATTERN = (
     r"^(?:"
-    r"(?:str|int|float|bool|null|any)"                                  # primitives
-    r"|list\[(?:[^\[\]]+)\]"                                            # list[T]
-    r"|dict\[(?:str|int)\s*,\s*(?:[^\[\]]+)\]"                          # dict[K,V] (K usually str)
+    r"(?:str|int|float|bool|null|any)"
+    r"|list\[(?:[^\[\]]+)\]"
+    r"|dict\[(?:str|int)\s*,\s*(?:[^\[\]]+)\]"
     r")"
     r"(?:\s*\|\s*(?:str|int|float|bool|null|any|list\[(?:[^\[\]]+)\]|dict\[(?:str|int)\s*,\s*(?:[^\[\]]+)\]))*$"
 )
@@ -183,22 +212,29 @@ class AgentFunctionModel(BaseModel):
     description: str = Field(..., title="Description", description="What the function does, written for the LLM.")
     parameters: dict[str, FunctionArgModel] = Field(default_factory=dict, title="Parameters", description="The function's arguments, keyed by name.")
 
-_RESERVED_INPUT_NAMES = {"request"}
+reservedInputNames = {"request"}
+
+class AskInputType(StrEnum):
+    str = auto()
+    password = auto()
+    text = auto()
+    chooseOne = "chooseOne"
+    chooseMany = "chooseMany"
+
 
 class AskInputModel(BaseModel):
-    name: SafeStr = Field(..., title="Input name", description="The name of the input. The user's answer is returned under this name.", max_length=50,
-                      pattern=identifierPattern, )
-    type: Literal["str", "password", "text", "chooseOne", "chooseMany"] = Field(default="str", title="Input type", description="The kind of input control to show.")
-    label: SafeStr | None = Field(default=None, title="Label", description="The label shown next to the input.", max_length=30)
-    description: SafeStr = Field(default="", title="Input description", description="Help text shown to the user under the input.", max_length=80)
+    name: AskInputName = Field(..., title="Input name", description="The name of the input. The user's answer is returned under this name.")
+    type: AskInputType = Field(default=AskInputType.str, title="Input type", description="The kind of input control to show.")
+    label: AskLabel = Field(..., title="Label", description="The label shown next to the input.")
+    description: AskDescription = Field(default="", title="Input description", description="Help text shown to the user under the input.")
     options: list[SafeStr] = Field(default_factory=list, title="Options", description="The values the user chooses from, for chooseOne and chooseMany.")
-    default: SafeStr | None = Field(default=None, title="Default value", description="The value the input starts with.")
+    default: SafeStr | list[SafeStr] | None = Field(default=None, title="Default value", description="The value the input starts with in the form. For chooseMany it may be a list of options.")
     required: bool = Field(default=True, title="Required", description="Whether the agent needs a value for this input. The agent asks again until every required input has one. An input that is not required may be left empty, and then holds None.")
 
     @field_validator("name")
     @classmethod
     def name_not_reserved(cls, value: str) -> str:
-        if value in _RESERVED_INPUT_NAMES:
+        if value in reservedInputNames:
             raise ValueError(f"Ask command's inputs' name cannot be '{value}'")
         return value
 
@@ -207,17 +243,17 @@ class AskInputsModel(BaseModel):
     inputs: list[AskInputModel] = Field(default_factory=list, title="Inputs", description="The inputs the user is asked for.")
 
 class AgentExecResult(StrEnum):
-    success = "success" # Agent completed successfully (Not included in error report)
-    ask = "ask" # Agent ended in a ask command (Not included in error report)
-    callFailed = "callFailed" # A call to the cloud service failed, including saving the conversation after a run that succeeded
-    failCommand = "failCommand" # Agent ended with a fail command
-    errorInAgent = "errorInAgent" # The agent failed: an error in the agent, a failed call to an outside system, the LLM cost limit was passed, a hook refused, or the state could not be saved
-    unknownConversation = "unknownConversation" # Conversation is unknown or expired, answers were sent when no question is waiting for them, or the agent was updated since it asked
-    conversationChanged = "conversationChanged" # Another run saved this conversation after this run read it; this run's state and memories were not saved. Recorded by the cloud.
-    timedOut = "timedOut" # Agent timed out, based on the max agent runtime setting
-    stopped = "stopped" # User cancelled the agent execution
-    mustLogin = "mustLogin" # Session timed out before or in the middle of an agent execution
-    unexpected = "unexpected" # An unknown exception was raised, before the run started or in the agent, or the agent server's hooks could not be loaded
+    success = "success"
+    ask = "ask"
+    callFailed = "callFailed"
+    failCommand = "failCommand"
+    errorInAgent = "errorInAgent"
+    unknownConversation = "unknownConversation"
+    conversationChanged = "conversationChanged"
+    timedOut = "timedOut"
+    stopped = "stopped"
+    mustLogin = "mustLogin"
+    unexpected = "unexpected"
 
 
 class ConnectStatus(StrEnum):
@@ -240,6 +276,18 @@ class AuditEntryType(StrEnum):
     promptsUpdated = "promptsUpdated"
     unknownPasswordReset = "unknownPasswordReset"
     agentServer = "agentServer"
+    usersAdded = "usersAdded"
+    usersDeleted = "usersDeleted"
+    userRolesUpdated = "userRolesUpdated"
+    userGroupsUpdated = "userGroupsUpdated"
+    serviceAccountCreated = "serviceAccountCreated"
+    serviceAccountRoleUpdated = "serviceAccountRoleUpdated"
+    serviceAccountKeyRotated = "serviceAccountKeyRotated"
+    serviceAccountDeleted = "serviceAccountDeleted"
+    groupsCreated = "groupsCreated"
+    groupRenamed = "groupRenamed"
+    groupDeleted = "groupDeleted"
+    profileGroupsUpdated = "profileGroupsUpdated"
     servers = auto()
     encryption = auto()
     secrets = auto()

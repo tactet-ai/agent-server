@@ -47,6 +47,23 @@ class AskCommand(CommandExec):
             return None
         return value if ai.type != "chooseOne" or not ai.options or value in ai.options else None
 
+    def evaluated_input(self, item: Any) -> AskInputModel:
+        try:
+            ai = AskInputModel.model_validate(item)
+        except ValidationError as e:
+            if isinstance(item, dict) and item.get("default") is not None and all(err["loc"][:1] == ("default",) for err in e.errors()):
+                ai = AskInputModel.model_validate({**item, "default": None})
+            else:
+                raise ShowMessage(f"Error in inputs in the {CommandName.ask} command: {JsonValidator.error_text(e, item)}")
+        if ai.default is not None and not self.default_fits(ai):
+            ai.default = None
+        return ai
+
+    def default_fits(self, ai: AskInputModel) -> bool:
+        if ai.type == "chooseMany":
+            return self.accepted(ai, ai.default if isinstance(ai.default, list) else [ai.default]) is not None
+        return ai.type != "password" and not isinstance(ai.default, list) and self.accepted(ai, ai.default) is not None
+
     @staticmethod
     def field(ai: AskInputModel) -> FunctionArgModel:
         many = ai.type == "chooseMany"
@@ -119,13 +136,10 @@ class AskCommand(CommandExec):
         ask_inputs: list[dict] | None = executor.param(function, command, command_ns, AgentWords.inputs, ExpectedType.listt)
         message: str = executor.param(function, command, command_ns, AgentWords.message, ExpectedType.strt)
 
-        new_list: list[AskInputModel] = []
-        for item in ask_inputs:
-            try:
-                ai = AskInputModel.model_validate(item)
-                new_list.append(ai)
-            except ValidationError as e:
-                raise ShowMessage(f"Error in inputs in the {CommandName.ask} command: {JsonValidator.error_text(e, item)}")
+        if node and node.inputs is not None:
+            new_list = [AskInputModel.model_validate(item) for item in node.inputs]
+        else:
+            new_list = [self.evaluated_input(item) for item in ask_inputs]
 
         values: dict[str, JsonValue] = {}
         if node:
@@ -148,6 +162,6 @@ class AskCommand(CommandExec):
             executor.stream_iter.trace(lambda: f"Asking the user for {[ai.name for ai in shown]} "
                                                f"with the message {message!r}, because {needed} "
                                                f"{'still have' if node else 'have'} no value", TraceType.input, inv.path)
-            raise AskException(node=AskCommandNode(values=kept), ask_input={ASK_KEY: AskInputsModel(inputs=shown, message=message)})
+            raise AskException(node=AskCommandNode(values=kept, inputs=[ai.model_dump() for ai in new_list]), ask_input={ASK_KEY: AskInputsModel(inputs=shown, message=message)})
         return {ai.name: values[ai.name] if ai.name in values else (ai.default if self.has_value(ai.default) else None)
                 for ai in new_list}

@@ -8,7 +8,7 @@ from typing import Annotated, Any, ClassVar
 
 from pydantic import JsonValue, PlainSerializer, PlainValidator, TypeAdapter
 
-from tactet.models.schemaobjects import ReadOnlyVariable
+from tactet.models.schemaobjects import ReadOnlyVariable, resultErrorKey
 
 
 class MyNamespace(SimpleNamespace):
@@ -52,6 +52,20 @@ class ReadOnlyNamespace(MyNamespace):
 
 class CommandNamespace(ReadOnlyNamespace):
     _namespace_name = ReadOnlyVariable.command
+
+class ResultNamespace(ReadOnlyNamespace):
+    _namespace_name = ReadOnlyVariable.result
+
+    def __getattr__(self, attribute: str) -> Any:
+        if attribute == resultErrorKey:
+            raise AttributeError(f"result.{attribute} is not set: it holds the error message only while an onError block runs",
+                                 name=attribute, obj=self)
+        raise AttributeError(f"result.{attribute} is not set: the command {attribute!r} has not run in this function, or it failed",
+                             name=attribute, obj=self)
+
+    def _unset(self, attribute: str) -> None:
+        self.__dict__.pop(attribute, None)
+
 
 class SysNamespace(ReadOnlyNamespace):
     _namespace_name = ReadOnlyVariable.sys

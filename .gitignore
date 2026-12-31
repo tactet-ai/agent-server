@@ -16,3 +16,6 @@ __pycache__/
 
 # The prod test account for release/postrelease.sh
 /release/prodaccount.env
+
+# Scratch notes with secrets
+/docs/tmp.txt

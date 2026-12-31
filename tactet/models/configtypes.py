@@ -15,8 +15,18 @@ from pydantic_core import CoreSchema, core_schema
 from tactet.models.schemaobjects import identifierPattern
 
 
-SAFE_CODE_PATTERN = r"^[\x09\x0A\x0D\x20-\x7E]+$"  # allowed chars: \t \n \r and ASCII 0x20-0x7E
+SAFE_CODE_PATTERN = r"^[\x09\x0A\x0D\x20-\x7E]+$"
 SAFE_EXPR_PATTERN = r"^(?:\{[\x20-\x7E\t\r\n]*\}|[^{][\s\S]*|\{(?:[\s\S]*[^}])?|)$"
+
+
+def is_expression(value: Any) -> bool:
+    return isinstance(value, str) and value.startswith("{") and value.endswith("}")
+
+
+def refuse_static_text(value: Any, expected: str) -> Any:
+    if isinstance(value, str) and not is_expression(value):
+        raise ValueError(f"must be {expected}, or a Python expression in braces")
+    return value
 
 
 class ExprString(str):
@@ -51,8 +61,6 @@ class ExprString(str):
 
 
 class PromptText(ExprString):
-    """A prompt's system or user text. Its length is capped by maxPromptLength, a constant
-    the cloud service applies wherever a prompt is saved, not by the model."""
     maxLength = None
 
 

@@ -80,8 +80,10 @@ class ConversationRun:
         if runs and runs[-1].callstack and self.is_new_request:
             runs[-1].callstack = []
             runs[-1].localPrompts = None
+            runs[-1].askInput = None
         if runs and runs[-1].callstack:
             last_run = runs[-1]
+            last_run.askInput = None
             self.paused_agent_name: str | None = last_run.agentName
             self.paused_agent_version: int = last_run.agentVersion
             self.prev_state: list[Node] = last_run.callstack
@@ -100,7 +102,7 @@ class ConversationRun:
         self.agent_exec = agent_exec
         self.agent_name = agent_exec.agent_name
         self.agent_version = agent_exec.agent_version
-        self.output = AgentOutput(agentName=agent_exec.agent_name)
+        self.output = AgentOutput(agentName=agent_exec.agent_name, agentTitle=agent_exec.agent_title)
         self.callstack: list[Node] = []
         self.state_text: str | None = None
         self.exec_start_time = 0
@@ -187,7 +189,8 @@ class ConversationRun:
         self.conversation_state.runs.append(AgentRun(inputs=self.inputs, agentName=self.agent_name,
                                                      agentVersion=self.agent_version, output=self.output,
                                                      execAt=Epoch.ms(), callstack=self.callstack,
-                                                     localPrompts=self.local_prompts if self.callstack else None))
+                                                     localPrompts=self.local_prompts if self.callstack else None,
+                                                     askInput=er.ask_input if self.callstack else None))
         try:
             self.state_text = saved_state_text(self.conversation_state)
         except ShowMessage as e:
@@ -327,15 +330,15 @@ class ConversationRun:
         title = f"{self.agent_exec.agent_title} ({self.agent_name})"
         if er.result_code == AgentExecResult.success:
             self.stream_iter.trace(lambda: f"Executed agent: {title} successfully", TraceType.flow)
-            return ExecAgentResponseModel(convid=self.convid, agentName=self.agent_name,
+            return ExecAgentResponseModel(convid=self.convid, agentName=self.agent_name, agentTitle=self.agent_exec.agent_title,
                                           resultCode=er.result_code, output=self.output)
         if er.result_code == AgentExecResult.ask:
             self.stream_iter.trace(lambda: f"Agent waiting for additional input: {title}", TraceType.flow)
-            return ExecAgentResponseModel(convid=self.convid, agentName=self.agent_name,
+            return ExecAgentResponseModel(convid=self.convid, agentName=self.agent_name, agentTitle=self.agent_exec.agent_title,
                                           resultCode=er.result_code, output=self.output, askInput=er.ask_input)
         if er.result_code == AgentExecResult.stopped:
             self.stream_iter.trace(lambda: f"Stopped agent: {title}", TraceType.flow)
-            return ExecAgentResponseModel(success=False, convid=self.convid, agentName=self.agent_name,
+            return ExecAgentResponseModel(success=False, convid=self.convid, agentName=self.agent_name, agentTitle=self.agent_exec.agent_title,
                                           resultCode=er.result_code, output=self.output,
                                           error=ErrorResponseModel(message=er.error_message) if er.error_message else None)
         if er.result_code == AgentExecResult.timedOut:
@@ -344,5 +347,5 @@ class ConversationRun:
             self.stream_iter.progress(Config.user_message.agentFailed)
         user_facing = er.user_message if er.user_message and not self.is_validation_run else er.error_message
         convid = self.convid if er.result_code == AgentExecResult.conversationChanged else None
-        return ExecAgentResponseModel(success=False, convid=convid, agentName=self.agent_name, resultCode=er.result_code,
+        return ExecAgentResponseModel(success=False, convid=convid, agentName=self.agent_name, agentTitle=self.agent_exec.agent_title, resultCode=er.result_code,
                                       error=ErrorResponseModel(message=user_facing, path=er.path) if user_facing else None)

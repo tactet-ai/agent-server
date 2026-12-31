@@ -15,7 +15,7 @@ from tactet.execution.prompts import Prompts
 from tactet.execution.statenodes import NodeUnion
 from tactet.models.prompt import TextPart, ContentOutput, ImagePart, ToolCalls
 from tactet.models.schemaobjects import TextPartApi, ImagePartApi, ContentPartApi, \
-    CommandName
+    CommandName, AskInputsModel
 
 
 _CONTENT_PART = TypeAdapter(ContentPartApi)
@@ -23,6 +23,7 @@ _CONTENT_PART = TypeAdapter(ContentPartApi)
 
 class AgentOutput(BaseModel):
     agentName: str = Field(default="unknown")
+    agentTitle: str = Field(default="")
     parts: list[ContentPartApi] = Field(default_factory=list)
 
     @staticmethod
@@ -100,6 +101,7 @@ class AgentRun(BaseModel):
     output: AgentOutput = Field(default_factory=AgentOutput)
     callstack: list[NodeUnion] = []
     localPrompts: Prompts | None = None
+    askInput: dict[str, dict[str, Any] | AskInputsModel] | None = None
     execAt: int
 
 

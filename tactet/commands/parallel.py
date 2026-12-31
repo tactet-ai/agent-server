@@ -17,7 +17,7 @@ from tactet.commands.func import FuncCommand
 from tactet.execution.agent_executor import AgentExecutor, CommandExec, CommandInvocation, AskException
 from tactet.execution.statenodes import ParallelCommandNode, FuncCommandNode, Node
 from tactet.models.apimodels import ASK_KEY
-from tactet.models.schemaobjects import CommandName
+from tactet.models.schemaobjects import AskInputsModel, CommandName
 
 
 class ParallelCommand(CommandExec):
@@ -38,7 +38,7 @@ class ParallelCommand(CommandExec):
             answers = scope.get(key) if isinstance(scope, dict) else None
             if paused and node.plainAsk.get(key):
                 answers = {ASK_KEY: answers}
-            calls.append((key, key.partition(".")[0], args if isinstance(args, dict) else {}, paused, answers))
+            calls.append((key, key, args if isinstance(args, dict) else {}, paused, answers))
         executor.stream_iter.trace(lambda: f"Calling {len(calls)} functions in parallel: "
                                            f"{', '.join(c[0] for c in calls)}"
                                            + (f" ({len(results)} already finished)" if results else ""),
@@ -61,7 +61,7 @@ class ParallelCommand(CommandExec):
             paused_nodes: dict[str, list[Node]] = {}
             plain: dict[str, bool] = {}
             for key, ae in asked.items():
-                is_plain = set(ae.ask_input) == {ASK_KEY}
+                is_plain = isinstance(ae.ask_input.get(ASK_KEY), AskInputsModel)
                 blocks[key] = ae.ask_input[ASK_KEY] if is_plain else ae.ask_input
                 paused_nodes[key] = ae.nodes[::-1]
                 plain[key] = is_plain

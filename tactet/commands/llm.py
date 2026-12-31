@@ -72,9 +72,16 @@ class LlmCommand(CommandExec):
                     if not function.description:
                         raise LlmError(f"Function {function.name} must provide a description to be included in the LLM tools list",
                            Config.user_message.agentProblem)
+                    fpath = f"{path}.functions.{func}"
+                    description = await executor.eval_expr(function_exec, f"{fpath}.description", function.description, ExpectedType.strt)
+                    parameters = {}
+                    for arg_name, arg in (function.args or {}).items():
+                        arg_description = await executor.eval_expr(function_exec, f"{fpath}.args.{arg_name}.description",
+                                                                   arg.description, ExpectedType.strt)
+                        parameters[arg_name] = arg.model_copy(update={"description": arg_description or ""})
                     task_model = AgentFunctionModel(name=ToolCallMethods.function_name(function.name),
-                                                    description=function.description,
-                                                    parameters=function.args if function.args is not None else {})
+                                                    description=description,
+                                                    parameters=parameters)
                     llmreq.agentFunctions.append(task_model)
 
             if mcp:

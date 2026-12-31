@@ -24,7 +24,7 @@ from tactet.config.config import Config
 from tactet.common.exprhelper import ExprHelper
 from tactet.common.flowcontrol import AgentStopped, BreakException, ContinueException, ReturnFunctionException, \
     AgentDone, FailCommandException, FlowControlException, HookRefused, CostLimitExceeded
-from tactet.common.mynamespace import AgentNamespace, CommandNamespace, ConstNamespace, SysNamespace
+from tactet.common.mynamespace import AgentNamespace, CommandNamespace, ConstNamespace, ResultNamespace, SysNamespace
 from tactet.common.requesthelper import RequestHelper
 from tactet.common.rest_call import RestCall
 from tactet.common.typechecker import ExpectedType, TypeChecker
@@ -40,7 +40,7 @@ from tactet.models.agentexecmodel import FunctionExecModel, CommandExecModel, Se
 from tactet.models.prompt import LlmResponseModel
 from tactet.models.promptmodels import PromptScope
 from tactet.models.schemaobjects import CommandName, RESULT_PRODUCING_COMMANDS, VarNamespace, ReadOnlyVariable, \
-    AgentExecResult
+    AgentExecResult, resultErrorKey
 from tactet.models.systemconfig import SysVariables
 
 if TYPE_CHECKING:
@@ -395,7 +395,7 @@ class AgentExecutor:
             inv = await self.prepare(function, command, path, replay_index)
             result = await command_exec.exec_command(inv, self)
             if command.name in RESULT_PRODUCING_COMMANDS:
-                self.set_readonly_variable(function, ReadOnlyVariable.result, result)
+                self.get_readonly_variable(function, ReadOnlyVariable.result)._set(command.key(), result)
             return True
         except FlowControlException:
             raise
@@ -410,13 +410,21 @@ class AgentExecutor:
             else:
                 self.stream_iter.trace(lambda: f"An unexpected exception was raised executing the command {command.qn()}.",
                                        TraceType.error, inv.path if inv else path)
-            self.set_readonly_variable(function, ReadOnlyVariable.exc, exc)
+            results = self.get_readonly_variable(function, ReadOnlyVariable.result)
+            results._unset(command.key())
             on_error = command.command_list(AgentWords.onError)
             if on_error:
+                outer = vars(results).get(resultErrorKey)
+                results._set(resultErrorKey, str(exc))
                 try:
                     await self.exec_commands_no_breaks(function, on_error, path)
                 except AskException:
                     raise ShowMessage(f"The {CommandName.ask} command cannot be used inside error handling.")
+                finally:
+                    if outer is None:
+                        results._unset(resultErrorKey)
+                    else:
+                        results._set(resultErrorKey, outer)
                 return False
             else:
                 raise
@@ -450,6 +458,7 @@ class AgentExecutor:
         d[ReadOnlyVariable.const.value] = ConstNamespace(self.agent_const)
         d['__builtins__'] = self.runtime.allowlist.eval_allowlist
         d[ReadOnlyVariable.command.value] = CommandNamespace()
+        d[ReadOnlyVariable.result.value] = ResultNamespace()
         return d
 
     @classmethod
@@ -466,14 +475,16 @@ class AgentExecutor:
                     return name in vars(d[ReadOnlyVariable.conv.value])
                 case ReadOnlyVariable.const:
                     return name in vars(d[ReadOnlyVariable.const.value])
+                case ReadOnlyVariable.result:
+                    return name in vars(d[ReadOnlyVariable.result.value])
                 case "allowlist":
                     return name in d["__builtins__"]
-            raise ShowMessage("The scope given to sys.exists must be one of local, agent, conv, const or allowlist.")
+            raise ShowMessage("The scope given to sys.exists must be one of local, agent, conv, const, result or allowlist.")
         return exists
 
     @staticmethod
     def get_locals_only(d: dict[str, JsonValue]) -> dict[str, JsonValue]:
-        predefined = {ro.value for ro in ReadOnlyVariable if ro != ReadOnlyVariable.result} | {'__builtins__'}
+        predefined = {ro.value for ro in ReadOnlyVariable} | {'__builtins__'}
         return {
             k:v for k, v in d.items() if k not in predefined
         }
@@ -558,6 +569,8 @@ class AgentExecutor:
                         self.set_variable_val(frame, arg_name, val)
                 if replay_node:
                     frame.locals.update(replay_node.localVars)
+                    for key, value in replay_node.results.items():
+                        frame.locals[ReadOnlyVariable.result.value]._set(key, value)
                 try:
                     await self.exec_commands_no_breaks(frame, function.commands, path, replay_index)
                 except ReturnFunctionException as e:
@@ -565,14 +578,15 @@ class AgentExecutor:
                 return None
             except AskException as ae:
                 ae.append(FunctionNode(name=function_name, args=arg_values if arg_values else {},
-                                       localVars=self.get_locals_only(frame.locals)))
+                                       localVars=self.get_locals_only(frame.locals),
+                                       results=dict(vars(frame.locals[ReadOnlyVariable.result.value]))))
                 raise
             except (ErrorFromCloudException, AgentDone, FailCommandException, AgentStopped, CostLimitExceeded, HookRefused):
                 raise
             except Exception as e:
                 if function.onError:
                     try:
-                        self.set_readonly_variable(frame, ReadOnlyVariable.exc, e)
+                        self.get_readonly_variable(frame, ReadOnlyVariable.result)._set(resultErrorKey, str(e))
                         await self.exec_commands_no_breaks(frame, function.onError, path)
                     except ReturnFunctionException as e:
                         return e.return_value

@@ -31,6 +31,7 @@ class WhileCommandNode(CommandNode):
 class AskCommandNode(CommandNode):
     ntype: Literal["ask"] = "ask"
     values: dict[str, Any] = Field(default_factory=dict)
+    inputs: list[dict[str, Any]] | None = None
 
 class LlmCommandNode(CommandNode):
     ntype: Literal["llm"] = "llm"
@@ -61,6 +62,7 @@ class FunctionNode(Node): # Any function name
     name: str
     args: dict[str, Any] = Field(default_factory=dict)
     localVars: dict[str, Any] = Field(default_factory=dict) # Local variables in the function
+    results: dict[str, Any] = Field(default_factory=dict)
 
 
 NodeUnion: TypeAlias = Annotated[
