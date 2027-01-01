@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from typing import Any
 from urllib.parse import quote
 
@@ -22,6 +24,44 @@ JsonValue = (
 
 
 class SensitiveString:
+
+    _declared_only: ContextVar[bool] = ContextVar("declared_only", default=False)
+    _typed_passwords: ContextVar[set[str] | None] = ContextVar("typed_passwords", default=None)
+
+    @classmethod
+    def begin_run(cls) -> Token:
+        return cls._typed_passwords.set(set())
+
+    @classmethod
+    def end_run(cls, token: Token) -> None:
+        cls._typed_passwords.reset(token)
+
+    @classmethod
+    def hide_password(cls, value: Any) -> None:
+        typed = cls._typed_passwords.get()
+        if typed is not None and isinstance(value, str) and value:
+            typed.add(value)
+
+    @classmethod
+    @contextmanager
+    def declared_secrets_only(cls) -> Iterator[None]:
+        token = cls._declared_only.set(True)
+        try:
+            yield
+        finally:
+            cls._declared_only.reset(token)
+
+    @classmethod
+    def _mask_declared(cls, value: Any, forms: list[tuple[str, str]]) -> Any:
+        if isinstance(value, dict):
+            return {k: cls._mask_declared(v, forms) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [cls._mask_declared(item, forms) for item in value]
+        if isinstance(value, str):
+            for form, name in forms:
+                if form in value:
+                    value = value.replace(form, cls._marker(name))
+        return value
 
     _NAME_WORDS = frozenset({
         "pass", "pwd", "passcode", "token", "auth", "authorization", "bearer", "jwt", "cookie", "session",
@@ -155,13 +195,16 @@ class SensitiveString:
     def is_sensitive_name(cls, name: str | None) -> bool:
         return cls._name_reason(name) is not None
 
-    @staticmethod
-    def _secret_forms(secrets: Mapping[str, str] | None) -> list[tuple[str, str]]:
+    @classmethod
+    def _secret_forms(cls, secrets: Mapping[str, str] | None) -> list[tuple[str, str]]:
         forms: dict[str, str] = {}
         for name, value in (secrets or {}).items():
             if value and len(value) >= 6:
-                forms.setdefault(value, name)
-                forms.setdefault(quote(value, safe=""), name)
+                forms.setdefault(value, f"secret {name}")
+                forms.setdefault(quote(value, safe=""), f"secret {name}")
+        for value in cls._typed_passwords.get() or ():
+            forms.setdefault(value, "password")
+            forms.setdefault(quote(value, safe=""), "password")
         return sorted(forms.items(), key=lambda f: len(f[0]), reverse=True)
 
     @classmethod
@@ -172,7 +215,7 @@ class SensitiveString:
     def _mask_in_text(cls, s: str, forms: list[tuple[str, str]]) -> str:
         for form, name in forms:
             if form in s:
-                s = s.replace(form, cls._marker(f"secret {name}"))
+                s = s.replace(form, cls._marker(name))
         s = cls._TOKEN_FORMATS.sub(cls._token_marker, s)
         s = cls._URL_SECRETS.sub(lambda m: cls._marker(f"{m.lastgroup.capitalize()} token"), s)
         return cls._AUTH_SCHEME_VALUE.sub(
@@ -183,7 +226,7 @@ class SensitiveString:
         v = str(value)
         return len(v) >= 16 and not re.search(r"\s", v) and bool(re.search(r"[A-Za-z]", v)) and bool(re.search(r"\d", v))
 
-    _NAMED_SECRET = re.compile(r"(?i)(?:(?:bearer|basic|token|apikey)\s+)?\[masked: secret [^\]]+\]")
+    _NAMED_SECRET = re.compile(r"(?i)(?:(?:bearer|basic|token|apikey)\s+)?\[masked: (?:secret [^\]]+|password)\]")
 
     @classmethod
     def _named_secret(cls, value: Any, forms: list[tuple[str, str]]) -> str | None:
@@ -217,6 +260,8 @@ class SensitiveString:
         if not s:
             return s
         forms = cls._secret_forms(secrets)
+        if cls._declared_only.get():
+            return cls._mask_declared(s, forms)
 
         if cls._URL_PARTS.match(s):
             return cls._mask_in_text(cls._mask_url_parts(s), forms)
@@ -289,11 +334,15 @@ class SensitiveString:
     @classmethod
     def _safe_url(cls, url: str, forms: list[tuple[str, str]]) -> str:
         s = str(url).strip()
+        if cls._declared_only.get():
+            return cls._mask_declared(s, forms)
         return cls._mask_in_text(cls._mask_url_parts(s), forms) if s else s
 
     @classmethod
     def safe_json(cls, data: Any, secrets: Mapping[str, str] | None = None) -> Any:
         forms = cls._secret_forms(secrets)
+        if cls._declared_only.get():
+            return cls._mask_declared(data, forms)
 
         def _scrub(value: Any, reason: str | None) -> Any:
             if isinstance(value, dict):
@@ -339,6 +388,8 @@ class SensitiveString:
         s = str(text).strip()
         if not s:
             return s
+        if cls._declared_only.get():
+            return cls._mask_declared(s, cls._secret_forms(secrets))
         if cls._PRIVATE_KEY_BLOCK.search(s):
             return cls._marker("private key")
         forms = cls._secret_forms(secrets)

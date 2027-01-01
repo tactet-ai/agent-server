@@ -488,18 +488,19 @@ async def _validate_encryption(model: BaseModel, request: Request):
         return
     if not Hooks.has("encryptionKey"):
         raise ShowMessage("End-to-end encryption needs the encryptionKey hook. Set it up and restart the agent server first.")
-    if em.keys:
-        ek = em.keys[-1]
-        if '|' in ek.keyName:
-            raise ShowMessage(f"{ek.keyName} cannot contain '|'")
-        try:
-            k = await Hooks.call("encryptionKey", lambda: {"keyName": ek.keyName})
-        except Exception as e:
-            raise ShowMessage(f"The encryptionKey hook failed for {ek.keyName}: {error_message(e)}")
-        if not isinstance(k, bytes):
-            raise ShowMessage("The encryptionKey hook must return bytes.")
-        if not Encryptor.is_valid_key(k):
-            raise ShowMessage(f"The encryptionKey hook did not return a valid AESGCM key for {ek.keyName}.")
+    if not em.keys:
+        raise ShowMessage("End-to-end encryption needs at least one key. Add a key under Keys first.")
+    ek = em.keys[-1]
+    if '|' in ek.keyName:
+        raise ShowMessage(f"{ek.keyName} cannot contain '|'")
+    try:
+        k = await Hooks.call("encryptionKey", lambda: {"keyName": ek.keyName})
+    except Exception as e:
+        raise ShowMessage(f"The encryptionKey hook failed for {ek.keyName}: {error_message(e)}")
+    if not isinstance(k, bytes):
+        raise ShowMessage("The encryptionKey hook must return bytes.")
+    if not Encryptor.is_valid_key(k):
+        raise ShowMessage(f"The encryptionKey hook did not return a valid AESGCM key for {ek.keyName}.")
 
 
 async def _validate_secrets_update(model: BaseModel, loaded: list[str]):

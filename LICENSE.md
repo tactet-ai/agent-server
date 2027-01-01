@@ -1,6 +1,6 @@
 # Tactet Software License Agreement
 
-Version 1.0 — Effective November 22, 2026
+Version 1.0 — Effective January 1, 2027
 
 Copyright (c) 2025–2026 Tactet, Inc. All rights reserved.
 

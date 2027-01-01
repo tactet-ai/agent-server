@@ -35,9 +35,9 @@ from tactet.models.schemaobjects import AgentExecResult, AgentType, DescriptorMo
 dev_router = APIRouter(prefix="/api/dev", tags=["dev"])
 
 
-def _check_definition_length(definition: AgentType | None) -> None:
-    if definition and len(definition) > Runtime.current().compile_options.agentMaxLength:
-        raise ShowMessage(f"Agent definition can be at most {Runtime.current().compile_options.agentMaxLength} characters, including comments.")
+def _check_code_length(code: AgentType | None) -> None:
+    if code and len(code) > Runtime.current().compile_options.agentMaxLength:
+        raise ShowMessage(f"Agent code can be at most {Runtime.current().compile_options.agentMaxLength} characters, including comments.")
 
 
 _MAX_ENCRYPTED_CONST = 50_000
@@ -66,7 +66,7 @@ async def _decrypt_const(request: Request, ret: dict[str, Any]) -> None:
 
 # ----- request models shared by several endpoints -----
 
-_AgentDefinition = Annotated[AgentType, Field(min_length=24, max_length=20480)]
+_AgentCode = Annotated[AgentType, Field(min_length=24, max_length=20480)]
 
 
 class AgentNameModel(RequestModel):
@@ -100,7 +100,7 @@ class AgentItemModel(BaseModel):
     agentTitle: str = Field(..., title="Title", description="Title of the agent.")
     agentTag: str = Field(..., title="Agent tag", description="Agent tag used to filter searches.")
     groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups whose end users can find and run this agent. ['*'] means it is open to everyone. Developers and above are not limited by groups.")
-    agentVersion: int = Field(..., title="Last updated at", description="Last time the agent definition was updated in epoch milliseconds.", json_schema_extra={"format": "int64"})
+    agentVersion: int = Field(..., title="Last updated at", description="Last time the agent code was updated in epoch milliseconds.", json_schema_extra={"format": "int64"})
     lastUpdatedByEmail: str = Field(..., title="Email", description="Email of the user who last published the agent.")
     lastUpdatedByName: str = Field(..., title="Last updated by", description="Name of the user who last published the agent.")
     isIndexed: bool = Field(False, title="Is Indexed", description="Whether the agent has been indexed in the search engine.")
@@ -116,7 +116,7 @@ class AgentResponseModel(BaseResponseModel):
     agentTitle: str = Field(..., description="Title of the agent.")
     agentTag: str = Field(..., title="Agent tag", description="Agent tag used to filter searches.")
     groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups whose end users can find and run this agent. ['*'] means it is open to everyone. Developers and above are not limited by groups.")
-    agentDefinition: AgentType = Field(..., description="The agent definition as written, including comments.")
+    agentCode: AgentType = Field(..., description="The agent code as written, including comments.")
     agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, title="Prompts", description="The agent's prompts, by name. They are not versioned: a past version is returned without them.")
     hasPastVersions: bool = Field(..., description="Whether this agent has past versions that are still kept. How long a past version is kept depends on the account's plan.")
     lastUpdatedByName: str = Field(..., description="Name of the user who last published the agent.")
@@ -176,7 +176,7 @@ class SaveDraftNewModel(RequestModel):
     agentTitle: AgentTitle | None = Field(default=None, description="Omit to leave unchanged.")
     agentTag: AgentTag | None = Field(default=None, description="Omit to leave unchanged.")
     groups: list[GroupName] | None = Field(default=None, description="The groups the published agent will be open to. '*' means everyone. Omit to leave unchanged; an empty list lets validation fill it with the groups the draft's profiles share.")
-    agentDefinition: _AgentDefinition | None = Field(default=None, description="Omit to leave unchanged.")
+    agentCode: _AgentCode | None = Field(default=None, description="Omit to leave unchanged.")
     validationRequest: str | None = Field(default=None, max_length=2000, description="Omit to leave unchanged.")
     usedProfiles: dict[str, list[str]] | None = Field(default=None, description="The configuration profiles this draft would use, as profile type to names. It is a hint for writing the agent, and can go out of date as the draft is edited. Omit to leave unchanged.")
     maxTime: AgentMaxTime | None = Field(default=None, description="Seconds a run of this agent may take before it is stopped. Omit to leave unchanged.")
@@ -188,7 +188,7 @@ class SaveDraftNewModel(RequestModel):
 @dev_router.post("/saveDraftNew", response_model=BaseResponseModel, summary="Update a draft for a new agent",
                  description="Updates a draft that is not yet a published agent, where the name and tag are still the developer's to choose. Only draftid is required: any field left out keeps its current value.")
 async def saveDraftNew(item: SaveDraftNewModel, request: Request) -> BaseResponseModel:
-    _check_definition_length(item.agentDefinition)
+    _check_code_length(item.agentCode)
     ret = await RestCall.passthrough(request, await _encrypt_const(request, item.model_dump()))
     return BaseResponseModel.model_validate(ret)
 
@@ -197,7 +197,7 @@ class SaveDraftAgentModel(RequestModel):
     draftid: str = Field(..., description="Draft to update. For a draft of an existing agent this is the agent name.")
     agentTitle: AgentTitle | None = Field(default=None, description="Omit to leave unchanged.")
     groups: list[GroupName] | None = Field(default=None, description="The groups the published agent will be open to. '*' means everyone. Omit to leave unchanged; an empty list lets validation fill it with the groups the draft's profiles share.")
-    agentDefinition: _AgentDefinition | None = Field(default=None, description="Omit to leave unchanged.")
+    agentCode: _AgentCode | None = Field(default=None, description="Omit to leave unchanged.")
     validationRequest: str | None = Field(default=None, max_length=2000, description="Omit to leave unchanged.")
     usedProfiles: dict[str, list[str]] | None = Field(default=None, description="The configuration profiles this draft would use, as profile type to names. It is a hint for writing the agent, and can go out of date as the draft is edited. Omit to leave unchanged.")
     maxTime: AgentMaxTime | None = Field(default=None, description="Seconds a run of this agent may take before it is stopped. Omit to leave unchanged.")
@@ -209,13 +209,13 @@ class SaveDraftAgentModel(RequestModel):
 @dev_router.post("/saveDraftAgent", response_model=BaseResponseModel, summary="Update a draft of an existing agent",
                  description="Updates a draft taken from a published agent. The name and tag belong to the agent and cannot be changed here. Only draftid is required: any field left out keeps its current value.")
 async def saveDraftAgent(item: SaveDraftAgentModel, request: Request) -> BaseResponseModel:
-    _check_definition_length(item.agentDefinition)
+    _check_code_length(item.agentCode)
     ret = await RestCall.passthrough(request, await _encrypt_const(request, item.model_dump()))
     return BaseResponseModel.model_validate(ret)
 
 
 class MergeDraftResponseModel(BaseResponseModel):
-    agentDefinition: AgentType = Field(default="", description="The merged agent definition, which has been saved to the draft.", title="Agent definition")
+    agentCode: AgentType = Field(default="", description="The merged agent code, which has been saved to the draft.", title="Agent code")
     agentVersion: int = Field(default=0, description="Version of the published agent the draft was merged with, in epoch milliseconds.", json_schema_extra={"format": "int64"}, title="Agent version")
 
 
@@ -232,7 +232,7 @@ class DraftHelpModel(RequestModel):
 
 
 class DraftHelpResponseModel(BaseResponseModel):
-    agentDefinition: AgentType = Field(default="", description="An agent outline for the developer to finish. Nothing is saved: keep it by sending it to saveDraftNew or saveDraftAgent.")
+    agentCode: AgentType = Field(default="", description="An agent outline for the developer to finish. Nothing is saved: keep it by sending it to saveDraftNew or saveDraftAgent.")
     agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, title="New prompts", description="The prompts the outline's llm commands name that the draft does not have yet, by name. It never holds a name the draft already has, and is empty when every llm command names an existing prompt. Nothing is saved: to keep them, send them with the outline, merged with the draft's current prompts, since agentPrompts in a save replaces the whole set.")
 
 
@@ -274,7 +274,7 @@ async def publishDraft(item: PublishDraftModel, request: Request) -> PublishDraf
             agent = await RestCall.passthrough_method(request, "getAgent", {"agentName": name})
             await Hooks.call("onAgentPublish", lambda: {
                 "agentName": agent.get("agentName"), "agentVersion": agent.get("agentVersion"),
-                "agentDefinition": agent.get("agentDefinition"), "agentTitle": agent.get("agentTitle"),
+                "agentCode": agent.get("agentCode"), "agentTitle": agent.get("agentTitle"),
                 "agentTag": agent.get("agentTag"), "userEmail": agent.get("lastUpdatedByEmail")})
         except Exception as e:
             raise ShowMessage(f"The agent was published, but the onAgentPublish hook failed: {error_message(e)}")
@@ -414,7 +414,7 @@ class PublishDescriptorResponseModel(BaseResponseModel):
 
 
 @dev_router.post("/publishDescriptor", response_model=PublishDescriptorResponseModel, summary="Publish an agent descriptor",
-                 description="Publish an agent descriptor and index it for search. The description must be 100 to 5000 characters after spaces at either end are removed; this is checked only here, never when a description is read. The call returns when indexing is done, usually in about 15 seconds. A second call for the same agent while one is running is refused.")
+                 description="Publish an agent descriptor and index it for search. The description must be 100 to 5000 characters after spaces at either end are removed; this is checked only here, never when a description is read. The call returns when indexing is done. Indexing usually takes about 15 seconds and can take a minute or more. A second call for the same agent while one is running is refused.")
 async def publishDescriptor(item: PublishDescriptorModel, request: Request) -> PublishDescriptorResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return PublishDescriptorResponseModel.model_validate(ret)
@@ -531,7 +531,7 @@ class DraftValidation(BaseModel):
     userEmail: str | None = Field(default=None)
     validationResults: ValidationResults = Field(default_factory=ValidationResults)
     configUpdatedAt: int = Field(default=0)
-    draftAgentDefinition: AgentType | None = Field(default=None)
+    draftAgentCode: AgentType | None = Field(default=None)
     agentPrompts: dict[str, dict] = Field(default_factory=dict)
     maxTime: int | None = Field(default=None)
     maxCost: float | None = Field(default=None)
@@ -572,7 +572,7 @@ async def _validate_draft_internal(item: ValidateDraftModel, request: Request, s
                                     for r in results if r.vtype == ValidationResultType.constItem and r.detail not in const]
             if not vr.validationErrors and draft.validationRequest:
                 agent_exec = AgentExec.create_for_draft(draft.draftName, draft.agentTitle,
-                                                        validate_response.draftAgentDefinition,
+                                                        validate_response.draftAgentCode,
                                                         validate_response.maxTime, validate_response.maxCost,
                                                         validate_response.agentPrompts, const)
                 if item.followup:

@@ -53,7 +53,7 @@ class LlmCommand(CommandExec):
                     raise ShowMessage(f"Unknown MCP server {mcp_name}")
                 url = await executor.eval_expr(task, f"{path}.mcp.{mcp_name}.url", model.url, ExpectedType.strt)
                 headers = await executor.eval_expr(task, f"{path}.mcp.{mcp_name}.headers", model.headers, ExpectedType.dictstrt)
-                mcp = await Mcp.create(model, headers, executor.stream_iter, url)
+                mcp = await Mcp.create(model, headers, executor.stream_iter, url, executor.secrets.known())
                 executor.mcps[mcp_name] = mcp
             return mcp
 
@@ -167,8 +167,8 @@ class LlmCommand(CommandExec):
                         prompt_helper.set_system(system)
                     prompt_helper.add_user(parts)
                     executor.stream_iter.trace(lambda: f"Prompt {prompt_name!r} ({meta.scope})"
-                                                       + (f", system = {str(system)[:500]!r}" if meta.system is not None else "")
-                                                       + (f", user = {str(user)[:500]!r}" if user else ""), TraceType.input, path)
+                                                       + (f", system = {SensitiveString.safe_text(system, executor.secrets.known())[:500]!r}" if meta.system is not None else "")
+                                                       + (f", user = {SensitiveString.safe_text(user, executor.secrets.known())[:500]!r}" if user else ""), TraceType.input, path)
                 llmreq: LlmRequestModel = LlmRequestModel(prompt=prompt)
                 context = LlmCall.get_context(executor, llm_name)
                 model_config = context.llm

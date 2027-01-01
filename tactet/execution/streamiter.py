@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from tactet.common.enums import TraceType
 from tactet.common.epoch import Epoch
+from tactet.common.sensitivestring import SensitiveString
 from tactet.execution.runtime import Runtime
 from tactet.models.apimodels import ExecAgentResponseModel, ValidateDraftResponseModel
 from tactet.models.schemaobjects import ContentPartApi
@@ -84,7 +85,8 @@ class StreamIter(AsyncIterator[bytes]):
 
     def trace(self, msg_fn: Callable[[], object], trace_type: TraceType = TraceType.flow, path: str = "") -> None:
         if self.is_real and self.should_trace:
-            msg = msg_fn()
+            with SensitiveString.declared_secrets_only():
+                msg = msg_fn()
             if msg:
                 self._q.put_nowait(StreamTraceEnvelope(traceType=trace_type,
                                                        value=TraceObject(path=path, duration=self._duration_ms(),

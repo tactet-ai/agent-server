@@ -84,7 +84,7 @@ class DraftResponseModel(BaseResponseModel):
     agentTag: str = Field(default="", title="Agent tag", description="Agent tag used to filter searches.")
     groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups the published agent will be open to. '*' means everyone. Empty until set or until validation fills it with the groups the draft's profiles share.")
     draftUpdatedAt: int = Field(default=0, description="Last time the draft was updated in epoch milliseconds.", json_schema_extra={"format": "int64"}, title="Updated at")
-    agentDefinition: AgentType | None = Field(default=None, description="The agent definition, as JSON.", title="Agent definition")
+    agentCode: AgentType | None = Field(default=None, description="The agent code, as JSON.", title="Agent code")
     agentPrompts: dict[str, AgentPromptModel] = Field(default_factory=dict, description="The prompts the agent will have when this draft is published, by name.", title="Prompts")
     draftAgentHasChanged: bool = Field(default=False, description="Whether a new version of the agent was published after this draft was created (the changes must be merged before the draft can be published).", title="Agent has changed")
     validationRequest: str | None = Field(default=None, description="The request the draft is run against to validate it.", title="Validation request")

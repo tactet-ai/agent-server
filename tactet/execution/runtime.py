@@ -281,7 +281,7 @@ class Runtime:
                 obj = await RestCall.call_method(request, "getAgentForExecution", {"agentName": name})
                 const = await AgentExec.decrypt_const(request, cls.current(), name, obj.get("const"))
                 agent = AgentExec(obj.get("agentName"), obj.get("agentTitle"),
-                                  obj.get("agentVersion"), obj.get("agentDefinition"),
+                                  obj.get("agentVersion"), obj.get("agentCode"),
                                   obj.get("maxTime"), obj.get("maxCost"),
                                   obj.get("lastChanged") or 0, obj.get("agentPrompts"), const)
                 cls._agents[name] = agent

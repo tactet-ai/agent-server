@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from urllib.parse import urlparse
 
@@ -142,8 +143,9 @@ class ApiCommand(CommandExec):
                                    , TraceType.input, inv.path)
         await Hooks.guard("beforeApiCall", lambda: {"convid": executor.convid, "agentName": executor.agent_name,
                                             "userEmail": executor.user_email, "profile": profile_name,
-                                            "method": method, "url": url, "headers": headers, "queryParams": params,
-                                            "body": body, "isValidation": executor.run.is_validation_run})
+                                            "method": method, "url": url, "headers": copy.deepcopy(headers),
+                                            "queryParams": copy.deepcopy(params), "body": copy.deepcopy(body),
+                                            "isValidation": executor.run.is_validation_run})
         try:
             async with m_timeout(timeout): # If timeout is not specified, this does not enforce a timeout
                 result = await executor.runtime.network.call_rest(pool_name, method, url, headers, params, body)

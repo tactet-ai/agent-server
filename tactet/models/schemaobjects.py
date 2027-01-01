@@ -229,7 +229,7 @@ class AskInputModel(BaseModel):
     description: AskDescription = Field(default="", title="Input description", description="Help text shown to the user under the input.")
     options: list[SafeStr] = Field(default_factory=list, title="Options", description="The values the user chooses from, for chooseOne and chooseMany.")
     default: SafeStr | list[SafeStr] | None = Field(default=None, title="Default value", description="The value the input starts with in the form. For chooseMany it may be a list of options.")
-    required: bool = Field(default=True, title="Required", description="Whether the agent needs a value for this input. The agent asks again until every required input has one. An input that is not required may be left empty, and then holds None.")
+    required: bool = Field(default=True, title="Required", description="Whether the agent needs a value for this input. The agent asks again until every required input has one. An input that is not required may be left empty, and then holds its default, or None when it has no default.")
 
     @field_validator("name")
     @classmethod

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import math
 from itertools import islice
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -146,7 +147,7 @@ class ConversationRun:
 
     def hook_args(self, **more: Any) -> dict[str, Any]:
         return {"convid": self.convid, "agentName": self.agent_name, "agentVersion": self.agent_version,
-                "userEmail": self.user_email, "request": self.user_request, "inputs": self.inputs,
+                "userEmail": self.user_email, "request": self.user_request, "inputs": copy.deepcopy(self.inputs),
                 "isValidation": self.is_validation_run, **more}
 
     @staticmethod

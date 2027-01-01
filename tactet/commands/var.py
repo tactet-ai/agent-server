@@ -20,6 +20,8 @@ class VarCommand(CommandExec):
         assigned = []
         for aval in vallist:
             value = await executor.set_variable(function, aval, path)
-            assigned.append(f"{aval.pn()} = {str(SensitiveString.safe_json({aval.name: value}, executor.secrets.known())[aval.name])[:200]}")
-        executor.stream_iter.trace(lambda: "Set " + ", ".join(assigned), TraceType.output, inv.path)
+            assigned.append((aval, value))
+        executor.stream_iter.trace(lambda: "Set " + ", ".join(
+            f"{aval.pn()} = {str(SensitiveString.safe_json({aval.name: value}, executor.secrets.known())[aval.name])[:200]}"
+            for aval, value in assigned), TraceType.output, inv.path)
 

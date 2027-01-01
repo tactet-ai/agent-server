@@ -149,6 +149,9 @@ class AskCommand(CommandExec):
             answers = answers if isinstance(answers, dict) else {}
             given = {ai.name: answers[ai.name] for ai in new_list if self.accepted(ai, answers.get(ai.name)) is not None}
             values.update(given)
+            for ai in new_list:
+                if ai.type == "password" and ai.name in given:
+                    SensitiveString.hide_password(given[ai.name])
             executor.stream_iter.trace(lambda: f"The user answered: {SensitiveString.safe_json(given, executor.secrets.known())}", TraceType.output, inv.path)
         else:
             llm_name = getattr(command_ns, AgentWords.profile, None)

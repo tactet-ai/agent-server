@@ -19,6 +19,7 @@ from fastapi import Request
 from pydantic import JsonValue
 
 from tactet.common.enums import AgentWords, TraceType
+from tactet.common.sensitivestring import SensitiveString
 from tactet.common.exceptions import ErrorInAgent, ErrorFromCloudException, ShowMessage, error_message
 from tactet.config.config import Config
 from tactet.common.exprhelper import ExprHelper
@@ -608,6 +609,7 @@ class AgentExecutor:
         state = self.run.prev_state
         replay_token = _replay_state.set(state)
         answers_token = _answers_scope.set(self.run.ask_answers)
+        passwords_token = SensitiveString.begin_run()
         try:
             await self.secrets.refresh()
             await self.exec_function(AgentWords.main, None, 0 if state else -1)
@@ -648,6 +650,7 @@ class AgentExecutor:
             _calling_path.reset(agent_path_token)
             _replay_state.reset(replay_token)
             _answers_scope.reset(answers_token)
+            SensitiveString.end_run(passwords_token)
             for mcp in self.mcps.values():
                 try:
                     await mcp.close()

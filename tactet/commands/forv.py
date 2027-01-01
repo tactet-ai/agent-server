@@ -42,6 +42,7 @@ class ForCommand(CommandExec):
         index_names = executor.param(function, command, command_ns, AgentWords.loopVar, ExpectedType.strorliststrt)
         if isinstance(index_names, str):
             index_names = [index_names]
+        index_names = index_names or []
         max_iterations = executor.param(function, command, command_ns, AgentWords.maxIterations, ExpectedType.intt)
         system_max = executor.runtime.validation.maxIterationLoops
         own_max = max_iterations
@@ -66,10 +67,10 @@ class ForCommand(CommandExec):
                     raise ShowMessage(f"For loop iterations greater than the max configured: {max_iterations}. "
                                       f"The maxIterations of this command, {own_max}, is above that limit.")
                 break
-            if isinstance(val, tuple) and len(index_names) > 1:
+            if isinstance(val, (tuple, list)) and len(index_names) > 1:
                 for i, name in enumerate(index_names):
                     executor.set_iter(function, name, val[i] if i < len(val) else None)
-            else:
+            elif index_names:
                 executor.set_iter(function, index_names[0], val)
 
             try:

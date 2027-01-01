@@ -16,10 +16,10 @@ from .schemaobjects import ServiceLevel
 
 AGENT_MAX_LENGTH_CEILING = 20480
 
-ProfileDoc = Annotated[str, Field(default="", title="Documentation", description="Documentation of what this profile is used for. This field is optional. It can be useful in generating agent definitions.", max_length=500)]
+ProfileDoc = Annotated[str, Field(default="", title="Documentation", description="Documentation of what this profile is used for. This field is optional. It can be useful in generating agent code.", max_length=500)]
 
 class SecretsUsedModel(BaseModel):
-    secretsUsed: list[str] = Field(default_factory=list, title="Secrets used", description="The secret names this profile's expressions read (sys.secret['NAME']). Worked out by the cloud service when the profile is saved and sent with the profile to agent servers; anything sent in this field is ignored.")
+    secretsUsed: list[str] = Field(default_factory=list, title="Secrets used", description="The secret names this profile's expressions read (sys.secret.NAME). Worked out by the cloud service when the profile is saved and sent with the profile to agent servers; anything sent in this field is ignored.")
 
 class NamedBaseModel(BaseModel):
     name: ProfileName = Field(..., title="Name", description="The name this profile is referred to by, in agents and in other configuration.")
@@ -98,7 +98,7 @@ class ApiServerModel(NamedBaseModel, SecretsUsedModel):
         title="Server URL",
         description="The base URL of this API server.",
     )
-    addPath: PathAdd = Field(default=PathAdd.can, title="Path add", description="Whether command can add path to the base URL")
+    addPath: PathAdd = Field(default=PathAdd.can, title="Path add", description="Whether a command can add a path to the base URL.")
 
     headers: dict[str, ValueModel] = Field(
         default_factory=dict,
@@ -110,7 +110,7 @@ class ApiServerModel(NamedBaseModel, SecretsUsedModel):
     queryParams: dict[str, ValueModel] =  Field(
         default_factory=dict,
         title="Query parameters",
-        description="Query parameters sent with every call",
+        description="Query parameters sent with every call.",
     )
     canAddQueryParams: bool = Field(default=False, title="Can add query parameters", description="Whether more query parameters can be added by the command.")
 
@@ -163,8 +163,8 @@ class DbConnectionPool(BaseModel):
 
 class DbConnectionModel(NamedBaseModel, SecretsUsedModel):
     type: Literal[AgentConfigPart.db] = Field(default=AgentConfigPart.db, title="Config part", description="Identifies which configuration part this is.")
-    connectionString: ExprString | None = Field(default=None, title="Connection string", description="The database connection string. It must specify an async driver installed in your Python environment: sqlite+aiosqlite, mysql+aiomysql, postgresql+asyncpg or oracle+oracledb. When it comes out different from the one a pool was opened with, for example after a password is rotated, that pool is closed and a new one opened.")
-    poolKey: ExprString | None = Field(default=None, title="Pool key", description="Leave empty to share one connection pool across every run that uses this profile. If the connection string differs per user, for example because each user connects with their own credentials, set this to an expression that tells them apart, such as { sys.userEmail }, so each gets their own pool.")
+    connectionString: ExprString | None = Field(default=None, title="Connection string", description="The database connection string. It must specify an async driver installed in your Python environment: sqlite+aiosqlite, mysql+aiomysql, postgresql+asyncpg, oracle+oracledb or mssql+aioodbc. When it comes out different from the one a pool was opened with, for example after a password is rotated, that pool is closed and a new one opened.")
+    poolKey: ExprString | None = Field(default=None, title="Pool key", description="Leave empty to share one connection pool across every run that uses this profile. If the connection string differs per user, for example because each user connects with their own credentials, set this to an expression that tells them apart, such as { sys.userEmail }, so each gets their own pool. Agents can read sys.userEmail only when the system variables setting lists userEmail.")
     connectionPool: DbConnectionPool = Field(default_factory=DbConnectionPool, title="Connection pool", description="Pool settings for connections to this database.")
 
 def not_reserved_function(value: str) -> str:
@@ -424,7 +424,7 @@ class EvalAllowlistModel(BaseModel):
     allowlist: list[str] = Field(
         default_factory=list,
         title="Expression allowlist",
-        description="What agent expressions may call. These run on the server's shared event loop and must not block it - asyncio.run, for example. A coroutine is awaited only when it is the whole expression, not when it appears inside a larger one.",
+        description="What agent expressions may call. These run on the server's shared event loop and must not block it, as asyncio.run would. A coroutine is awaited only when it is the whole expression, not when it appears inside a larger one.",
     )
 
 
@@ -449,7 +449,7 @@ class CompileOptions(BaseModel):
     operators: OperatorMappingModel = Field(default_factory=OperatorMappingModel, title="Operators", description="Which Python operators agent expressions may use, and how each is evaluated.")
     maxComprehensionDepth: int = Field(default=4, title="Max comprehension depth", description="How deeply comprehensions may be nested in an expression.")
     maxGeneratorsInComprehension: int = Field(default=3, title="Max generators per comprehension", description="How many 'for' clauses a single comprehension may have.")
-    agentMaxLength: int = Field(default=AGENT_MAX_LENGTH_CEILING, ge=1, le=AGENT_MAX_LENGTH_CEILING, title="Max agent length", description="The most characters an agent definition may contain, comments included. It cannot be set above 20,480.")
+    agentMaxLength: int = Field(default=AGENT_MAX_LENGTH_CEILING, ge=1, le=AGENT_MAX_LENGTH_CEILING, title="Max agent length", description="The most characters the agent code may contain, comments included. It cannot be set above 20,480.")
 
 class AgentServerRoute(StrEnum):
     owner = auto()
@@ -513,11 +513,11 @@ class HooksModel(BaseModel):
     onAgentError: ImportPath | None = Field(default=None, title="On agent error", description="Called after an agent fails, before the run is recorded. If it raises, its message is reported as the error.")
     onAgentPublish: ImportPath | None = Field(default=None, title="On agent publish", description="Called after an agent is published, with its name, version, definition, title, tag and the publisher's email. If it raises, the caller gets an error that says the agent was published.")
     onAgentDelete: ImportPath | None = Field(default=None, title="On agent delete", description="Called after an agent is deleted, with its name. If it raises, the caller gets an error that says the agent was deleted.")
-    vault: ImportPath | None = Field(default=None, title="Secrets vault", description="Returns the value of a secret, given its name, for the vault secret source. Called before an agent runs, for each secret the agent reads, and for a profile's secrets when a command first uses the profile. It is not called for a secret that is still cached.")
+    vault: ImportPath | None = Field(default=None, title="Secrets vault", description="Returns the value of a secret, given its name, for the vault secret source. Called once for each declared secret when the agent server loads its settings, and again before an agent runs when the cached values have expired.")
     encryptionKey: ImportPath | None = Field(default=None, title="Encryption key", description="Returns the encryption key as bytes, given keyName, for end-to-end encryption.")
-    beforeLlmCall: ImportPath | None = Field(default=None, title="Before an LLM call", description="Called with each request before it is sent to a language model. It cannot change the request. If it raises, the agent stops; inside a function the LLM called as a tool, it is an ordinary error that onError can handle.")
-    afterLlmCall: ImportPath | None = Field(default=None, title="After an LLM call", description="Called with each response from a language model. It cannot change the response. If it raises, the agent stops; inside a function the LLM called as a tool, it is an ordinary error that onError can handle.")
-    beforeApiCall: ImportPath | None = Field(default=None, title="Before an API call", description="Called before an api command sends its request, with the method, URL, headers, query parameters, body and profile. If it raises, the request is not sent and the agent stops; inside a function the LLM called as a tool, it is an ordinary error that onError can handle.")
+    beforeLlmCall: ImportPath | None = Field(default=None, title="Before an LLM call", description="Called with each request before it is sent to a language model. It cannot change the request. If it raises, the agent stops; inside a function the LLM called as a tool, the function's own onError does not run, and the llm command that offered the function gets an ordinary error that its onError can handle.")
+    afterLlmCall: ImportPath | None = Field(default=None, title="After an LLM call", description="Called with each response from a language model. It cannot change the response. If it raises, the agent stops; inside a function the LLM called as a tool, the function's own onError does not run, and the llm command that offered the function gets an ordinary error that its onError can handle.")
+    beforeApiCall: ImportPath | None = Field(default=None, title="Before an API call", description="Called before an api command sends its request, with the method, URL, headers, query parameters, body and profile. If it raises, the request is not sent and the agent stops; inside a function the LLM called as a tool, the function's own onError does not run, and the llm command that offered the function gets an ordinary error that its onError can handle.")
     llmAdapters: list[ImportPath] = Field(default_factory=list, title="LLM adapters", description="LlmAdapter classes that add support for more language model vendors. Each must build with no arguments.")
     agentConfigValidators: dict[AgentConfigPart, ImportPath] = Field(default_factory=dict, title="Agent configuration validators", description="A function per agent configuration part that checks a profile before it is saved, given the profile. If it raises, the save is refused with its message.")
 
