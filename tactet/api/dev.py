@@ -7,7 +7,7 @@ import asyncio
 from typing import Annotated, Any, Self
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, EmailStr, Field, JsonValue, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
 from starlette.responses import StreamingResponse
 
 from tactet.api.admin import api_connection_pool_names
@@ -440,7 +440,7 @@ class GetAuditLogModel(ReportWindow):
     nextCursor: str | None = Field(default=None, description="Opaque cursor from a prior response's nextCursor. Omit or null to fetch the first page.")
     limit: int = Field(default=10, ge=1, le=25, description="The maximum number of results to return.")
     entryType: AuditEntryType | None = Field(default=None, description="Only return entries of this type. Cannot be combined with userEmail.")
-    userEmail: EmailStr | None = Field(default=None, description="Only return entries created by this user. Cannot be combined with entryType.")
+    userEmail: str | None = Field(default=None, min_length=1, max_length=320, description="Only return entries created by this user or service account. A service account's address is '<name>@service'. Cannot be combined with entryType.")
 
     @model_validator(mode="after")
     def _one_filter_only(self) -> Self:

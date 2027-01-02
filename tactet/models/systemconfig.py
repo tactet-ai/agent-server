@@ -94,7 +94,7 @@ class PathAdd(StrEnum):
 class ApiServerModel(NamedBaseModel, SecretsUsedModel):
     type: Literal[AgentConfigPart.api] = Field(default=AgentConfigPart.api, title="Config part", description="Identifies which configuration part this is.")
     url: ExprString = Field(
-        ...,
+        ..., min_length=1,
         title="Server URL",
         description="The base URL of this API server.",
     )
@@ -163,7 +163,7 @@ class DbConnectionPool(BaseModel):
 
 class DbConnectionModel(NamedBaseModel, SecretsUsedModel):
     type: Literal[AgentConfigPart.db] = Field(default=AgentConfigPart.db, title="Config part", description="Identifies which configuration part this is.")
-    connectionString: ExprString | None = Field(default=None, title="Connection string", description="The database connection string. It must specify an async driver installed in your Python environment: sqlite+aiosqlite, mysql+aiomysql, postgresql+asyncpg, oracle+oracledb or mssql+aioodbc. When it comes out different from the one a pool was opened with, for example after a password is rotated, that pool is closed and a new one opened.")
+    connectionString: ExprString = Field(..., min_length=1, title="Connection string", description="The database connection string. It must specify an async driver installed in your Python environment: sqlite+aiosqlite, mysql+aiomysql, postgresql+asyncpg, oracle+oracledb or mssql+aioodbc. When it comes out different from the one a pool was opened with, for example after a password is rotated, that pool is closed and a new one opened.")
     poolKey: ExprString | None = Field(default=None, title="Pool key", description="Leave empty to share one connection pool across every run that uses this profile. If the connection string differs per user, for example because each user connects with their own credentials, set this to an expression that tells them apart, such as { sys.userEmail }, so each gets their own pool. Agents can read sys.userEmail only when the system variables setting lists userEmail.")
     connectionPool: DbConnectionPool = Field(default_factory=DbConnectionPool, title="Connection pool", description="Pool settings for connections to this database.")
 
@@ -188,7 +188,7 @@ class McpServerModel(SecretsUsedModel):
     name: SafeMcpName = Field(..., title="Name", description="The name agents use to refer to this MCP server.")
     doc: ProfileDoc = Field(..., title="Notes", description="Free-text notes about this server. They are returned with the list of profiles and given to Build with AI, so write what the server is for.")
     url: ExprString = Field(
-        ...,
+        ..., min_length=1,
         title="Server URL",
         description="The URL of the MCP server.",
     )

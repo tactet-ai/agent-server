@@ -166,7 +166,7 @@ async def updateRole(item: UpdateRoleModel, request: Request)-> BaseResponseMode
 
 class ServiceAccountItemModel(BaseModel):
     userName: str = Field(..., description="Name of the service account. This is what identifies it to an administrator, and it is unique within this account.")
-    email: str = Field(..., description="Address that identifies this service account. Unless one was given when it was created, this is '<name>@service', which deliberately receives no mail.")
+    email: str = Field(..., description="Address that identifies this service account. It is always '<name>@service' in lower case, which receives no mail.")
     role: UserRole = Field(..., description="This service account's role, which determines what it can do.")
     groups: list[GroupName] = Field(default_factory=list, title="Groups", description="The groups this service account is in. '*' means every group. Empty means none.")
 
@@ -178,7 +178,6 @@ class GetServiceAccountsResponseModel(BaseResponseModel):
 class CreateServiceAccountModel(RequestModel):
     name: ServiceAccountName = Field(..., description="Name for the service account: letters and digits, with '_', '-' or '.' between them, starting and ending with a letter or a digit.")
     role: UserRole = Field(..., description="Role the service account acts with. Any role except owner.")
-    email: EmailStr | None = Field(default=None, description="Address for the service account. Leave it out to use '<name>@service', which receives no mail.")
     groups: list[GroupName] = Field(default_factory=list, title="Groups", description="Groups to place the service account in. '*' means every group. Empty creates it with no groups.")
 
 
@@ -192,7 +191,7 @@ class CreateServiceAccountResponseModel(BaseResponseModel):
 
 
 class ServiceAccountEmailModel(RequestModel):
-    email: str = Field(..., min_length=1, max_length=320, description="Address of the service account, as returned when it was created. This is not an ordinary email address: by default it is '<name>@service'.")
+    email: str = Field(..., min_length=1, max_length=320, description="Address of the service account, as returned when it was created. This is not an ordinary email address: it is '<name>@service' in lower case.")
 
 
 class SetServiceAccountRoleModel(ServiceAccountEmailModel):

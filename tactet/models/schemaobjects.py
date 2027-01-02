@@ -273,6 +273,7 @@ class AuditEntryType(StrEnum):
     titleUpdated = "titleUpdated"
     budgetUpdated = "budgetUpdated"
     agentPublished = "agentPublished"
+    agentDeleted = "agentDeleted"
     promptsUpdated = "promptsUpdated"
     unknownPasswordReset = "unknownPasswordReset"
     agentServer = "agentServer"
