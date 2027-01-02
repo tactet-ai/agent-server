@@ -101,7 +101,7 @@ class PromptHelper:
 
 
     def add_user(self, val: str | list[TextPart | ImagePart]):
-        parts = [TextPart(text=val)] if isinstance(val, str) else val
+        parts = ([TextPart(text=val)] if val else []) if isinstance(val, str) else val
         if parts:
             self.get_last_user_entry().entries.extend(parts)
 

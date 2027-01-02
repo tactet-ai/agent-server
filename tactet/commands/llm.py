@@ -131,6 +131,9 @@ class LlmCommand(CommandExec):
             return ToolResponse(success=False, recoverable=False, error_message=error_message(e))
 
 
+    def params_kept_for_resume(self, command: CommandExecModel) -> list[str]:
+        return list(command.params)
+
     async def exec_command(self, inv: CommandInvocation, executor: AgentExecutor) -> Any:
         function, command, command_ns, path, replay_index = inv.frame, inv.command, inv.command_ns, inv.path, inv.replay_index
         node = executor.get_node(replay_index, LlmCommandNode)

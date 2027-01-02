@@ -15,11 +15,12 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 from fastapi import Request
-from fastapi.exceptions import RequestValidationError, HTTPException, ResponseValidationError
+from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
 from tactet.api.admin import admin_router
@@ -117,7 +118,8 @@ def _validation_exception_handler(request: Request, exc: RequestValidationError)
 def _http_exception_handler(request: Request, exc: HTTPException):
     return JSONResponse(
         status_code=exc.status_code,
-        content = BaseResponseModel(success=False, error=ErrorResponseModel(message=exc.detail)).model_dump()
+        content = BaseResponseModel(success=False, error=ErrorResponseModel(message=str(exc.detail))).model_dump(),
+        headers=exc.headers
     )
 
 def _call_failed_exception_handler(request: Request, exc: ErrorFromCloudException):

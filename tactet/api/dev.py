@@ -367,13 +367,13 @@ async def updateTitle(item: UpdateTitleModel, request: Request) -> BaseResponseM
     return BaseResponseModel.model_validate(ret)
 
 
-class UpdateTagModel(RequestModel):
+class UpdateAgentTagModel(RequestModel):
     agentName: AgentName = Field(..., description="Agent whose tag is being changed.")
-    agentTag: AgentTag = Field(..., description="New tag for the agent.")
+    agentTag: AgentTag = Field(..., description="New tag for the agent. It must be one of the account's tags.")
 
 
-@dev_router.post("/updateTag", response_model=BaseResponseModel, summary="Update an agent's tag", description="Changes the tag of one agent. The tag decides which searches can find the agent.")
-async def updateTag(item: UpdateTagModel, request: Request) -> BaseResponseModel:
+@dev_router.post("/updateAgentTag", response_model=BaseResponseModel, summary="Update an agent's tag", description="Changes the tag of one agent. The tag decides which searches can find the agent. A tag that is not one of the account's tags is refused.")
+async def updateAgentTag(item: UpdateAgentTagModel, request: Request) -> BaseResponseModel:
     ret = await RestCall.passthrough(request, item.model_dump())
     return BaseResponseModel.model_validate(ret)
 

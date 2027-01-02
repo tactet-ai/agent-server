@@ -18,6 +18,7 @@ from tactet.execution.llmcall import LlmCall
 from tactet.execution.llmresponse import LlmResponse
 from tactet.execution.prompts import PromptHelper, user_parts
 from tactet.execution.statenodes import AskCommandNode
+from tactet.models.agentexecmodel import CommandExecModel
 from tactet.models.apimodels import ASK_KEY
 from tactet.models.prompt import LlmRequestModel, AgentFunctionModel, PromptModel, TextPart, ImagePart, ToolChoiceModel, UserEntry
 from tactet.models.schemaobjects import AskInputModel, AskInputsModel, CommandName, FunctionArgModel
@@ -129,6 +130,9 @@ class AskCommand(CommandExec):
         executor.stream_iter.trace(lambda: f"Read from the text: {SensitiveString.safe_json(values, executor.secrets.known())}",
                                    TraceType.output, inv.path)
         return values
+
+    def params_kept_for_resume(self, command: CommandExecModel) -> list[str]:
+        return [AgentWords.message]
 
     async def exec_command(self, inv: CommandInvocation, executor: AgentExecutor) -> JsonValue:
         function, command, command_ns, replay_index = inv.frame, inv.command, inv.command_ns, inv.replay_index

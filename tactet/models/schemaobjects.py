@@ -287,6 +287,10 @@ class AuditEntryType(StrEnum):
     groupsCreated = "groupsCreated"
     groupRenamed = "groupRenamed"
     groupDeleted = "groupDeleted"
+    tagsCreated = "tagsCreated"
+    tagRenamed = "tagRenamed"
+    tagDeleted = "tagDeleted"
+    tagEdited = "tagEdited"
     profileGroupsUpdated = "profileGroupsUpdated"
     servers = auto()
     encryption = auto()

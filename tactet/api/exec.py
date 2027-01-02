@@ -40,7 +40,7 @@ class ExecuteAgentModel(RequestModel):
 class SearchModel(RequestModel):
     request: SearchText = Field(..., description="The user's request.")
     tag: TagFilter | None = Field(default=None, title="Filter tag",
-                                  description="Search only agents with this tag. Leave it out, or set it to an empty string, to search every tag.")
+                                  description="Search only agents with this tag. Leave it out, or set it to an empty string, to search every tag. A tag that is not one of the account's tags finds no agent.")
 
 class SearchResponseModel(BaseResponseModel): # Sent straight to the UI
     agent: AgentTitleModel | None = Field(default=None,
@@ -157,7 +157,12 @@ async def _exec_agent_internal(item: ExecuteAgentModel, request: Request, iter1:
         iter1.done_agent(ret)
         return ret
     else:
-        ret = await run.execute()
+        try:
+            ret = await run.execute()
+        except BaseException:
+            iter1.done_agent(ExecAgentResponseModel(success=False, resultCode=AgentExecResult.unexpected,
+                                                    error=ErrorResponseModel(message=Config.user_message.systemIssue)))
+            raise
         iter1.done_agent(ret)
         return ret
     finally:

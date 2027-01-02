@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 from fastapi import Request
 from httpx import AsyncClient
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from tactet.common.exceptions import ErrorFromCloudException, error_message
 from tactet.common.mylogger import MyLogger
@@ -102,7 +102,10 @@ class RestCall:
             raise ErrorFromCloudException(500, "Tactet cloud is currently down. Please try again in a few minutes.") from e
 
         if response.status_code != 200:
-            cer = CloudErrorResponseModel.model_validate(d)
+            try:
+                cer = CloudErrorResponseModel.model_validate(d)
+            except ValidationError:
+                raise ErrorFromCloudException(response.status_code, "Tactet cloud is currently down. Please try again in a few minutes.")
             raise ErrorFromCloudException(response.status_code, cer.errorMessage, cer.errorData)
         return d
 

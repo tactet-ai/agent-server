@@ -58,6 +58,7 @@ class Database(Closable):
                 try:
                     engine = create_async_engine(
                         connection_string,
+                        hide_parameters=True,
                         pool_size=connection_parameters.poolSize,
                         max_overflow=connection_parameters.maxOverflow,
                         pool_timeout=connection_parameters.poolTimeout,

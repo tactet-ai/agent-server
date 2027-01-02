@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from pydantic import JsonValue
 
@@ -43,7 +43,7 @@ class ApiCommand(CommandExec):
         if parts.scheme or parts.netloc:
             raise ShowMessage(f"The path of an api command that uses the API profile {profile_name!r} must be a "
                               f"relative path, not an absolute URL.")
-        if ".." in parts.path.split("/"):
+        if ".." in unquote(parts.path).replace("\\", "/").split("/"):
             raise ShowMessage(f"The path of an api command that uses the API profile {profile_name!r} cannot step "
                               f"outside the profile's URL with '..'.")
 
@@ -139,7 +139,7 @@ class ApiCommand(CommandExec):
                                    f"method = {method}, "
                                    f"headers={json.dumps(SensitiveString.safe_dict(headers, executor.secrets.known()), indent=2)}, "
                                    f"queryParams={json.dumps(SensitiveString.safe_dict(params, executor.secrets.known()), indent=2)}, "
-                                   f"body={json.dumps(SensitiveString.safe_dict(body, executor.secrets.known()), indent=2)}"
+                                   f"body={json.dumps(SensitiveString.safe_dict(body, executor.secrets.known()), indent=2, default=str)}"
                                    , TraceType.input, inv.path)
         await Hooks.guard("beforeApiCall", lambda: {"convid": executor.convid, "agentName": executor.agent_name,
                                             "userEmail": executor.user_email, "profile": profile_name,
@@ -149,7 +149,7 @@ class ApiCommand(CommandExec):
         try:
             async with m_timeout(timeout): # If timeout is not specified, this does not enforce a timeout
                 result = await executor.runtime.network.call_rest(pool_name, method, url, headers, params, body)
-            if isinstance(result, dict):
+            if isinstance(result, (dict, list, int, float)):
                 executor.stream_iter.trace(lambda: f"API returned: {json.dumps(SensitiveString.safe_json(result, executor.secrets.known()), indent=2)}", TraceType.output, inv.path)
             elif isinstance(result, str):
                 executor.stream_iter.trace(lambda: f"API returned a text message: {SensitiveString.safe_text(result, executor.secrets.known())}", TraceType.output, inv.path)
@@ -162,6 +162,7 @@ class ApiCommand(CommandExec):
             raise  # a real agent error (e.g. unknown API method) must not be relabeled as a comms failure
         except Exception as e:
             executor.stream_iter.trace(lambda e=e: f"Exception calling API: {SensitiveString.safe_text(error_message(e), executor.secrets.known())}", TraceType.error, inv.path)
-            raise ShowMessage(f"Could not communicate with API {SensitiveString.safe_url(url, executor.secrets.known())!r}: {error_message(e)}",
+            raise ShowMessage(f"Could not communicate with API {SensitiveString.safe_url(url, executor.secrets.known())!r}: "
+                              f"{SensitiveString.safe_text(error_message(e), executor.secrets.known())}",
                               Config.user_message.serviceRetry)
         return result

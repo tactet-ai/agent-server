@@ -207,7 +207,7 @@ class LlmCall:
         except Exception:
             raise LlmError(
                 f"LLM call to {context.llm.name} ({req.model}) failed. "
-                f"Unexpected message from the LLM: {response.text}"
+                f"Unexpected message from the LLM: {response.text[:500]}"
             )
 
 

@@ -19,7 +19,7 @@ from tactet.execution.hooks import Hooks
 from tactet.execution.runtime import Runtime
 from tactet.execution.secretsmanager import SecretsManager
 from tactet.models.apimodels import ErrorResponseModel, BaseResponseModel, EmptyRequestModel, PagedRequestModel, RequestModel
-from tactet.models.configtypes import SystemConfigPart, AgentConfigPart, ServiceAccountName, GroupName
+from tactet.models.configtypes import SystemConfigPart, AgentConfigPart, ServiceAccountName, GroupName, AgentTag, TagLabel, TagDescription
 from tactet.models.schemaobjects import UserRole, UserRoleFacet
 from tactet.models.systemconfig import SecretSource, AgentSecretsModel, \
     EncryptionModel, EncryptionSource, SystemConfigModelUnion, AgentConfigModelUnion, \
@@ -294,6 +294,70 @@ async def deleteGroup(item: DeleteGroupModel, request: Request) -> GroupsRespons
     return GroupsResponseModel.model_validate(ret)
 
 
+class TagModel(BaseModel):
+    name: AgentTag = Field(..., title="Name", description="The tag's name: 1 to 16 characters, lower-case letters and digits, with single underscores between them.")
+    label: TagLabel = Field(default="", title="Label", description="Text shown to end users in place of the name. Empty means the name is shown.")
+    description: TagDescription = Field(default="", title="Description", description="Text that tells end users what the tag is for.")
+
+
+class TagsResponseModel(BaseResponseModel):
+    tags: list[TagModel] = Field(default_factory=list, title="Tags", description="Every tag defined on the account, in the order they were created. The default tag, general, is always one of them.")
+
+
+class CreateTagsModel(RequestModel):
+    tags: list[TagModel] = Field(..., min_length=1, max_length=200, title="Tags", description="The tags to add to the account. A tag that already exists is left exactly as it is, label and description included.")
+
+
+class UpdateTagModel(RequestModel):
+    name: AgentTag = Field(..., title="Name", description="The tag to change.")
+    label: TagLabel = Field(..., title="Label", description="The label to give it. Empty means the name is shown.")
+    description: TagDescription = Field(..., title="Description", description="The description to give it.")
+
+
+class RenameTagModel(RequestModel):
+    name: AgentTag = Field(..., title="Name", description="The tag to rename.")
+    newName: AgentTag = Field(..., title="New name", description="The name to give it. Refused when a tag with that name already exists.")
+
+
+class DeleteTagModel(RequestModel):
+    name: AgentTag = Field(..., title="Name", description="The tag to delete. Refused while an agent has it.")
+
+
+@admin_router.post("/getTags", response_model=TagsResponseModel, summary="Get the account's tags",
+                   description="Lists every tag defined on the account. A tag is a search filter: a search that names a tag finds only agents with that tag. Any signed-in user can call this.")
+async def getTags(item: EmptyRequestModel, request: Request) -> TagsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return TagsResponseModel.model_validate(ret)
+
+
+@admin_router.post("/createTags", response_model=TagsResponseModel, summary="Add tags",
+                   description="Adds one or more tags to the account and returns the full list. A tag must exist before an agent can be given it. An account can have at most 200 tags. Needs the development lead role or above.")
+async def createTags(item: CreateTagsModel, request: Request) -> TagsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return TagsResponseModel.model_validate(ret)
+
+
+@admin_router.post("/updateTag", response_model=TagsResponseModel, summary="Change a tag's label and description",
+                   description="Changes the label and description of a tag and returns the full list. To change which tag an agent has, use updateAgentTag. Needs the development lead role or above.")
+async def updateTag(item: UpdateTagModel, request: Request) -> TagsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return TagsResponseModel.model_validate(ret)
+
+
+@admin_router.post("/renameTag", response_model=TagsResponseModel, summary="Rename a tag",
+                   description="Renames a tag everywhere it is used, and returns the full list. The default tag, general, cannot be renamed. Needs the development lead role or above.")
+async def renameTag(item: RenameTagModel, request: Request) -> TagsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return TagsResponseModel.model_validate(ret)
+
+
+@admin_router.post("/deleteTag", response_model=TagsResponseModel, summary="Delete a tag",
+                   description="Deletes a tag that no agent has, then returns the full list. The default tag, general, cannot be deleted. Needs the development lead role or above.")
+async def deleteTag(item: DeleteTagModel, request: Request) -> TagsResponseModel:
+    ret = await RestCall.passthrough(request, item.model_dump())
+    return TagsResponseModel.model_validate(ret)
+
+
 @admin_router.post("/updateUserGroups", response_model=BaseResponseModel, summary="Set users' groups",
                    description="Replaces the groups of the listed users or service accounts with the groups given.")
 async def updateUserGroups(item: UpdateUserGroupsModel, request: Request) -> BaseResponseModel:
@@ -439,6 +503,7 @@ async def _check_rewrite_targets(model: CompileOptions, request: Request):
 
 @admin_router.post("/updateSystemConfigPart", response_model=UpdateConfigPartResponseModel, summary="Updates part of the configuration", description="Updates part of the configuration. See the documentation for more details.")
 async def updateSystemConfigPart(item: UpdateSystemConfigPartModel, request: Request)-> UpdateConfigPartResponseModel:
+    await RestCall.call_method(request, "checkRole", {"role": UserRole.devlead})
     if item.configValue.type == SystemConfigPart.apiConnectionPools:
         await _check_pools_not_in_use(item.configValue, request)
     elif item.configValue.type == SystemConfigPart.compile:
@@ -522,6 +587,7 @@ class UpsertAgentConfigPartResponseModel(BaseResponseModel):
 
 @admin_router.post("/upsertAgentConfigPart", response_model=UpsertAgentConfigPartResponseModel, summary="Add or update a profile", description="Adds a profile or updates an existing one. Needs the developer role or above. Refused while the account is frozen.")
 async def upsertAgentConfigPart(item: UpsertAgentConfigPartModel, request: Request)-> UpsertAgentConfigPartResponseModel:
+    await RestCall.call_method(request, "checkRole", {"role": UserRole.developer})
     try:
         await Hooks.validate_config(item.configValue.type, lambda: {"profile": item.configValue.model_dump(mode="json")})
     except Exception as e:

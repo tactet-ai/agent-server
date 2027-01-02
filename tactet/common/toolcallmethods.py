@@ -30,10 +30,11 @@ class ToolCallMethods:
         if isinstance(args, str):
             if args.strip():
                 try:
-                    return json.loads(args)
+                    parsed = json.loads(args)
                 except json.JSONDecodeError:
-                    pass
+                    parsed = None
+                if isinstance(parsed, dict):
+                    return parsed
             return {}
-        else:
-            return args
+        return args if isinstance(args, dict) else {}
 

@@ -11,7 +11,7 @@ from typing import Any
 from pydantic import JsonValue
 
 from tactet.common.enums import AgentWords, TraceType
-from tactet.common.exceptions import ShowMessage
+from tactet.common.exceptions import ErrorInAgent, ShowMessage, error_message
 from tactet.common.typechecker import ExpectedType
 from tactet.execution.agent_executor import AgentExecutor, AskException, CommandExec, CommandInvocation
 
@@ -59,6 +59,10 @@ class ForCommand(CommandExec):
                 val = await anext(iterable) if is_async else next(iterable)
             except (StopIteration, StopAsyncIteration):
                 break
+            except (asyncio.CancelledError, ErrorInAgent):
+                raise
+            except Exception as e:
+                raise ShowMessage(f"The for loop could not get its next item: {type(e).__name__}: {error_message(e)}")
             if index > max_iterations:
                 if system_cap:
                     if own_max is None:

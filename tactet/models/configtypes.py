@@ -129,6 +129,8 @@ EncryptionKeyName = Annotated[str, Field(pattern=encryptionKeyNamePattern, min_l
 _tagBody = r"[a-z0-9]+(?:_[a-z0-9]+)*"
 
 AgentTag = Annotated[str, Field(min_length=1, max_length=16, pattern=rf"^{_tagBody}$")]
+TagLabel = Annotated[str, Field(max_length=50)]
+TagDescription = Annotated[str, Field(max_length=200)]
 
 
 SearchRequest = Annotated[str, Field(min_length=8, max_length=1000)]

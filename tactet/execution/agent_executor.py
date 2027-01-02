@@ -34,7 +34,7 @@ from tactet.execution.agentexec import AgentExec
 from tactet.execution.llmresponse import LlmResponse
 from tactet.execution.prompts import Prompts
 from tactet.execution.runtime import Runtime, RuntimeState
-from tactet.execution.statenodes import FunctionNode, CommandListNode, Node
+from tactet.execution.statenodes import CommandNode, FunctionNode, CommandListNode, Node
 from tactet.execution.streamiter import StreamIter
 from tactet.mcpclient.mcp import Mcp
 from tactet.models.agentexecmodel import FunctionExecModel, CommandExecModel, SetVariable, CommandList
@@ -70,6 +70,9 @@ class AskException(FlowControlException):
 class CommandExec(ABC):
     async def exec_command(self, inv: CommandInvocation, executor: AgentExecutor) -> JsonValue:
         ...
+
+    def params_kept_for_resume(self, command: CommandExecModel) -> list[str]:
+        return []
 
     @staticmethod
     def unwrap_parallel(eg: BaseExceptionGroup, executor: AgentExecutor) -> BaseException:
@@ -333,8 +336,25 @@ class AgentExecutor:
         self.stream_iter.trace(lambda: f"Executing command: {command.qn()}", TraceType.flow, path)
         command_ns = CommandNamespace()
         self.set_readonly_variable(frame, ReadOnlyVariable.command, command_ns)
-        await self.set_command_params(frame, command, command_ns, path)
+        kept = self.params_from_pause(command, replay_index)
+        if kept is None:
+            await self.set_command_params(frame, command, command_ns, path)
+        else:
+            for key in command.params:
+                command_ns._set(key, kept.get(key))
         return CommandInvocation(frame, command, command_ns, path, replay_index)
+
+    @staticmethod
+    def params_from_pause(command: CommandExecModel, replay_index: int) -> dict[str, JsonValue] | None:
+        if replay_index < 0:
+            return None
+        prev_state = _replay_state.get()
+        node = prev_state[replay_index] if replay_index < len(prev_state) else None
+        if not isinstance(node, CommandNode):
+            return None
+        if Name2Command.get_command(command.name).params_kept_for_resume(command) and not node.commandState:
+            return None
+        return node.commandState
 
     async def set_command_params(self, function: FunctionFrame, command: CommandExecModel, command_ns: CommandNamespace,
                                  path: str):
@@ -398,6 +418,11 @@ class AgentExecutor:
             if command.name in RESULT_PRODUCING_COMMANDS:
                 self.get_readonly_variable(function, ReadOnlyVariable.result)._set(command.key(), result)
             return True
+        except AskException as ae:
+            if inv and ae.nodes and isinstance(ae.nodes[-1], CommandNode) and not ae.nodes[-1].commandState:
+                ae.nodes[-1].commandState = {key: getattr(inv.command_ns, key, None)
+                                             for key in command_exec.params_kept_for_resume(command)}
+            raise
         except FlowControlException:
             raise
         except ErrorFromCloudException as e:

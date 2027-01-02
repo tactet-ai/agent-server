@@ -125,7 +125,7 @@ class Network(Closable):
     async def _delete(self, pname: str | None, url: str, headers: dict[str, Any], params: dict[str, Any]) -> Response:
         return await self._call(pname, self.get_pool(pname).delete, url, headers=headers, params=params)
 
-    text_patterns = ("xml", "html", "xhtml", "csv", "yaml")
+    text_subtypes = frozenset({"xml", "html", "xhtml+xml", "csv", "yaml", "x-yaml"})
 
     # Known binary content types
     binary_patterns = [
@@ -159,9 +159,8 @@ class Network(Closable):
             except JSONDecodeError:
                 return res.text
 
-        if content_type.startswith("text/") or any(
-                pattern in content_type for pattern in self.text_patterns
-        ):
+        if (content_type.startswith("text/") or content_type.endswith("+xml")
+                or content_type.partition("/")[2] in self.text_subtypes):
             return res.text
 
         if any(

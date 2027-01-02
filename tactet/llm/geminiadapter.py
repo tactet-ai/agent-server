@@ -253,7 +253,7 @@ class GeminiAdapter(BaseLlmAdapter):
                         "thoughtSignature": signature
                     }
                 tool_calls.tools.append(tool_call)
-            elif "text" in tc:
+            elif "text" in tc and not tc.get("thought"):
                 part = TextPart(text=tc["text"])
                 signature = tc.get("thoughtSignature")
                 if signature:

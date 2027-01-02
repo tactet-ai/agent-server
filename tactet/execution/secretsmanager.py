@@ -3,6 +3,7 @@
 # Running or operating this software requires valid, ongoing authorization from Tactet.
 # See the LICENSE.md file and https://tactet.com/legal/license.html.
 
+import asyncio
 import os
 import re
 import time
@@ -20,6 +21,7 @@ class SecretsManager:
         self._values: dict[str, str] = {}
         self._missing: dict[str, str] = {}
         self._expires: float | None = 0
+        self._refresh_lock = asyncio.Lock()
 
     def __getitem__(self, name: str) -> str:
         if name in self._values:
@@ -68,7 +70,9 @@ class SecretsManager:
 
     async def refresh(self) -> None:
         if self._expires is not None and self._expires <= time.monotonic():
-            await self.load()
+            async with self._refresh_lock:
+                if self._expires is not None and self._expires <= time.monotonic():
+                    await self.load()
 
     async def fetch(self, name: str) -> str:
         if self._model.secretSource == SecretSource.vault:

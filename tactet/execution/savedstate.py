@@ -84,6 +84,8 @@ def _where(data: dict[str, Any], path: list[Any]) -> str:
             if key in ("localVars", "args") and i + 1 < len(path):
                 kind = "Local variable" if key == "localVars" else "Argument"
                 return f"{kind} '{path[i + 1]}{_suffix(path[i + 2:])}' of function {function!r}"
+            if key == "results" and i + 1 < len(path):
+                return f"'result.{path[i + 1]}{_suffix(path[i + 2:])}' in function {function!r}"
         try:
             node = node[key]
         except (KeyError, IndexError, TypeError):
@@ -100,6 +102,9 @@ def saved_state_text(state: ConversationState) -> str:
             return text
     except (TypeError, ValueError, RecursionError):
         pass
-    found = _locate(data, [], set())
+    try:
+        found = _locate(data, [], set())
+    except RecursionError:
+        raise ShowMessage("The conversation could not be saved: a value is nested too deeply.")
     where, reason = (_where(data, found[0]), found[1]) if found else ("The conversation state", "cannot be saved.")
     raise ShowMessage(f"The conversation could not be saved: {where} {reason}")

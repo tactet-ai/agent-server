@@ -20,7 +20,7 @@ from tactet.config.config import Config
 from tactet.common.flowcontrol import CostLimitExceeded, HookRefused
 from tactet.common.mylogger import MyLogger
 from tactet.common.rest_call import RestCall
-from tactet.common.sensitivestring import JsonValue
+from tactet.common.sensitivestring import JsonValue, SensitiveString
 from tactet.execution.agent_state import AgentOutput, AgentRun, ConversationState
 from tactet.execution.agentexec import AgentExec, dollars
 from tactet.execution.encryptor import Encryptor
@@ -313,7 +313,7 @@ class ConversationRun:
             "request": request_en,
             "duration": duration,
             "resultCode": res.result_code,
-            "errorMessage": res.error_message[:_ERROR_MESSAGE_MAX],
+            "errorMessage": SensitiveString.safe_text(res.error_message[:4 * _ERROR_MESSAGE_MAX], self.runtime.secrets.known())[:_ERROR_MESSAGE_MAX],
             "path": res.path[-_PATH_MAX:],
             "llmCost": self.llmCost,
             "llmDuration": self.llmDuration,

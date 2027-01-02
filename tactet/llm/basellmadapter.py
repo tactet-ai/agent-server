@@ -43,7 +43,14 @@ class BaseLlmAdapter(LlmAdapter):
             elif content.parts:
                 llm_response.assistant = AssistantResponse(response=content)
             else:
-                raise LlmError("LLM did not set a response")
+                self.no_response(llm_response, "LLM did not set a response")
+        return llm_response
+
+    @staticmethod
+    def no_response(llm_response: LlmResponseModel, reason: str) -> LlmResponseModel:
+        llm_response.did_succeed = False
+        llm_response.assistant = None
+        llm_response.failure_reason = reason
         return llm_response
 
     def get_error(self, req: LlmRequestModel, response: dict[str, JsonValue]) -> str:

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -58,9 +59,7 @@ class SensitiveString:
         if isinstance(value, (list, tuple)):
             return [cls._mask_declared(item, forms) for item in value]
         if isinstance(value, str):
-            for form, name in forms:
-                if form in value:
-                    value = value.replace(form, cls._marker(name))
+            return cls._replace_forms(value, forms)
         return value
 
     _NAME_WORDS = frozenset({
@@ -200,12 +199,24 @@ class SensitiveString:
         forms: dict[str, str] = {}
         for name, value in (secrets or {}).items():
             if value and len(value) >= 6:
-                forms.setdefault(value, f"secret {name}")
-                forms.setdefault(quote(value, safe=""), f"secret {name}")
+                for form in cls._forms_of(value):
+                    forms.setdefault(form, f"secret {name}")
         for value in cls._typed_passwords.get() or ():
-            forms.setdefault(value, "password")
-            forms.setdefault(quote(value, safe=""), "password")
+            for form in cls._forms_of(value):
+                forms.setdefault(form, "password")
         return sorted(forms.items(), key=lambda f: len(f[0]), reverse=True)
+
+    @staticmethod
+    def _forms_of(value: str) -> tuple[str, str, str]:
+        return value, quote(value, safe=""), json.dumps(value)[1:-1]
+
+    @classmethod
+    def _replace_forms(cls, s: str, forms: list[tuple[str, str]]) -> str:
+        present = {form: name for form, name in forms if form in s}
+        if not present:
+            return s
+        pattern = "|".join(re.escape(form) for form in sorted(present, key=len, reverse=True))
+        return re.sub(pattern, lambda m: cls._marker(present[m.group(0)]), s)
 
     @classmethod
     def _token_marker(cls, m: re.Match[str]) -> str:
@@ -213,9 +224,7 @@ class SensitiveString:
 
     @classmethod
     def _mask_in_text(cls, s: str, forms: list[tuple[str, str]]) -> str:
-        for form, name in forms:
-            if form in s:
-                s = s.replace(form, cls._marker(name))
+        s = cls._replace_forms(s, forms)
         s = cls._TOKEN_FORMATS.sub(cls._token_marker, s)
         s = cls._URL_SECRETS.sub(lambda m: cls._marker(f"{m.lastgroup.capitalize()} token"), s)
         return cls._AUTH_SCHEME_VALUE.sub(
@@ -393,7 +402,7 @@ class SensitiveString:
         if cls._PRIVATE_KEY_BLOCK.search(s):
             return cls._marker("private key")
         forms = cls._secret_forms(secrets)
-        s = re.sub(r"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s\"'<>]+", lambda m: cls._mask_url_parts(m.group(0)), s)
+        s = re.sub(r"\b[A-Za-z][A-Za-z0-9+.\-]{0,30}://[^\s\"'<>]+", lambda m: cls._mask_url_parts(m.group(0)), s)
 
         def _pair(m: re.Match[str]) -> str:
             if cls._name_reason(m.group("key")) is None:

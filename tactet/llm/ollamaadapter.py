@@ -61,7 +61,7 @@ class OllamaAdapter(OpenaiAdapter):
         asst = llm_response.assistant
         if asst and isinstance(asst.response, ContentOutput) and not any(
                 not isinstance(part, TextPart) or part.text for part in asst.response.parts):
-            raise LlmError("LLM returned an empty response")
+            return self.no_response(llm_response, "LLM returned an empty response")
         if forced and asst and isinstance(asst.response, ContentOutput):
             text = "".join(part.text for part in asst.response.parts if isinstance(part, TextPart))
             try:
@@ -71,6 +71,6 @@ class OllamaAdapter(OpenaiAdapter):
             tools = [ToolCall(id=f"call_{uuid.uuid4().hex}", name=name, args=json.dumps(args), status="completed")
                      for name, args in calls.items() if name in forced and isinstance(args, dict)] if isinstance(calls, dict) else []
             if not tools:
-                raise LlmError("LLM did not return a function call")
+                return self.no_response(llm_response, "LLM did not return a function call")
             llm_response.assistant = AssistantResponse(response=ToolCalls(tools=tools))
         return llm_response
